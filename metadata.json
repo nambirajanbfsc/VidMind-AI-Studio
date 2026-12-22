@@ -1,0 +1,11 @@
+{
+  "name": "VidMind AI Studio",
+  "description": "A web application to create and enhance videos using AI, leveraging the Gemini API for content generation.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "prompt": ""
+}

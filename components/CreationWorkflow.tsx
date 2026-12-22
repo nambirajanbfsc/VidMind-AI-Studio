@@ -1,0 +1,1301 @@
+
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { 
+    InputType, VideoRatio, VideoStyle, IdeaToScriptFormData, 
+    StyleSettingsData, EnhanceVideoFormData, PdfToScriptFormData, 
+    TextToSongFormData, SongStyleSettingsData, GenerationResult, 
+    TextToPromptFormData, TextToImageFormData, ImageToAiImageFormData, 
+    ImageToPromptFormData, AiPromptReverserTranslatorFormData, VoiceStyleSyncFormData,
+    AiAgeMorphFormData, PixelArtGeneratorFormData, SocialMediaTemplateFormData, 
+    ContentAnalyzerFormData, AvengersAvatarFormData, AiProductAdFormData, AiPresentationAssistantFormData,
+    AiBlogPostWriterFormData, 
+    PresentationSlideData, GeminiMessageContent, GroundingChunk,
+    TextToVideoFormData, VideoSettingsData, VoiceEmotion, MusicGenre, 
+    SpeechRecognition, SpeechRecognitionEvent, SpeechRecognitionErrorEvent,
+    ReelsCreatorFormData
+} from '../types';
+import { 
+    INPUT_TYPE_OPTIONS, TONE_OPTIONS, LANGUAGE_OPTIONS, DURATION_OPTIONS, 
+    VIDEO_RATIO_OPTIONS, VIDEO_STYLE_OPTIONS, VOICEOVER_LANGUAGES, VOICEOVER_STYLES, 
+    GENERATION_STEPS_MAPPING, 
+    DEFAULT_SONG_STYLE_SETTINGS, SONG_MOOD_OPTIONS, 
+    INDIAN_LANGUAGE_OPTIONS, DEFAULT_VOICE_STYLE_PROMPT,
+    TARGET_AGE_OPTIONS, GENDER_OPTIONS, PHOTO_STYLE_OPTIONS, ANALYSIS_TYPE_OPTIONS,
+    ASPECT_RATIO_OPTIONS_IMAGEN, IMAGE_STYLE_PRESET_OPTIONS, NUM_VARIATIONS_OPTIONS_IMAGEN,
+    PIXEL_ART_RESOLUTION_OPTIONS, PIXEL_ART_STYLE_OPTIONS, 
+    SOCIAL_MEDIA_TEMPLATE_PLATFORM_OPTIONS, SOCIAL_MEDIA_TEMPLATE_LABEL_OPTIONS, SOCIAL_MEDIA_TEMPLATE_VISUAL_STYLE_OPTIONS, 
+    AVATAR_GENDER_OPTIONS, SUPERHERO_STYLE_OPTIONS, AVATAR_POSE_OPTIONS, AVATAR_BACKGROUND_OPTIONS,
+    PRODUCT_CATEGORY_OPTIONS, TARGET_AUDIENCE_OPTIONS, AD_STYLE_OPTIONS, AD_DURATION_OPTIONS,
+    PRESENTATION_AUDIENCE_OPTIONS, PRESENTATION_STYLE_OPTIONS, NUM_CORE_SLIDES_OPTIONS,
+    BLOG_LENGTH_OPTIONS, ALL_CONTENT_LANGUAGES, 
+    VIDEO_PLATFORM_PRESETS, AI_VOICEOVER_SPEAKER_STYLES, AI_VOICEOVER_TONES, AI_MUSIC_GENRES, AI_BACKGROUND_AMBIANCE_TYPES, CUSTOM_ART_STYLE_OPTIONS,
+    AI_CAMERA_ANGLES_SUGGESTIONS, AI_TRANSITIONS_SUGGESTIONS, AI_MOTION_SPEED_OPTIONS, AI_FPS_OPTIONS, AI_ACTOR_FACE_CUSTOMIZATION_OPTIONS,
+    REELS_TEMPLATE_OPTIONS
+} from '../constants';
+import InputSelector from './InputSelector';
+import IdeaToScriptForm from './ContentProviderForms/IdeaToScriptForm';
+import EnhanceVideoForm from './ContentProviderForms/EnhanceVideoForm';
+import PdfToScriptForm from './ContentProviderForms/PdfToScriptForm';
+import TextToSongForm from './ContentProviderForms/TextToSongForm'; 
+import TextToPromptForm from './ContentProviderForms/TextToPromptForm';
+import TextToImageForm from './ContentProviderForms/TextToImageForm';
+import ImageToPromptForm from './ContentProviderForms/ImageToPromptForm'; 
+import ImageToAiImageForm from './ContentProviderForms/ImageToAiImageForm';
+import PixelArtGeneratorForm from './ContentProviderForms/PixelArtGeneratorForm'; 
+import SocialMediaTemplateForm from './ContentProviderForms/SocialMediaTemplateForm'; 
+import AiPromptReverserTranslatorForm from './ContentProviderForms/AiPromptReverserTranslatorForm';
+import VoiceStyleSyncForm from './ContentProviderForms/VoiceStyleSyncForm';
+import AiAgeMorphForm from './ContentProviderForms/AiAgeMorphForm'; 
+import ContentAnalyzerForm from './ContentProviderForms/ContentAnalyzerForm'; 
+import AvengersAvatarForm from './ContentProviderForms/AvengersAvatarForm'; 
+import AiProductAdForm from './ContentProviderForms/AiProductAdForm'; 
+import AiPresentationAssistantForm from './ContentProviderForms/AiPresentationAssistantForm';
+import AiBlogPostWriterForm from './ContentProviderForms/AiBlogPostWriterForm'; 
+import PromptToVideoForm from './ContentProviderForms/PromptToVideoForm'; 
+import ReelsCreatorForm from './ContentProviderForms/ReelsCreatorForm';
+import SongStyleDefiner from './SongStyleDefiner'; 
+import StyleDefiner from './StyleDefiner';
+import VideoStyleDefiner from './VideoStyleDefiner'; 
+import PreviewArea from './PreviewArea';
+import EditingPreviewScreen from './EditingPreviewScreen'; 
+import ExportModal from './ExportModal'; 
+import { generateTextContent, generateAiImage, generateImageModification, parseJsonResponse, generateFacialDescription, constructAvengersImagenPrompt, generateAiVideo } from '../services/aiService';
+import { SparklesIcon, MicrophoneIcon } from './icons';
+
+
+// Helper to read file as base64
+const readFileAsBase64 = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = (error) => reject(error);
+    reader.readAsDataURL(file);
+  });
+};
+
+
+const CreationWorkflow: React.FC = () => {
+  const [selectedInputType, setSelectedInputType] = useState<InputType>(INPUT_TYPE_OPTIONS[0].id); 
+  
+  // Form data states
+  const initialReelsCreatorFormData: ReelsCreatorFormData = {
+    script: '',
+    template: REELS_TEMPLATE_OPTIONS[0],
+    brandColors: '',
+    logoFile: null,
+    addCaptions: true,
+  };
+  const initialIdeaFormData: IdeaToScriptFormData = { idea: '', tone: TONE_OPTIONS[0], language: ALL_CONTENT_LANGUAGES[0], duration: DURATION_OPTIONS[0].value };
+  const initialTextToImageFormData: TextToImageFormData = {
+    prompt: '',
+    aspectRatio: ASPECT_RATIO_OPTIONS_IMAGEN[0].id,
+    seed: undefined,
+    numVariations: NUM_VARIATIONS_OPTIONS_IMAGEN[0].value,
+    stylePreset: IMAGE_STYLE_PRESET_OPTIONS[0],
+  };
+  const initialImageToAiImageFormData: ImageToAiImageFormData = { 
+    inputImageFile: null, 
+    prompt: '',
+    aspectRatio: ASPECT_RATIO_OPTIONS_IMAGEN[0].id,
+    seed: undefined,
+    numVariations: NUM_VARIATIONS_OPTIONS_IMAGEN[0].value,
+    stylePreset: IMAGE_STYLE_PRESET_OPTIONS[0],
+  };
+  const initialPixelArtGeneratorFormData: PixelArtGeneratorFormData = { 
+    prompt: '',
+    pixelStyle: PIXEL_ART_STYLE_OPTIONS[0],
+    resolution: PIXEL_ART_RESOLUTION_OPTIONS[1].id, 
+    numVariations: NUM_VARIATIONS_OPTIONS_IMAGEN[0].value,
+    seed: undefined,
+  };
+  const initialSocialMediaTemplateFormData: SocialMediaTemplateFormData = { 
+    logoFile: null,
+    posterFile: null,
+    platform: SOCIAL_MEDIA_TEMPLATE_PLATFORM_OPTIONS[0].id,
+    labelType: SOCIAL_MEDIA_TEMPLATE_LABEL_OPTIONS[0],
+    visualStyle: SOCIAL_MEDIA_TEMPLATE_VISUAL_STYLE_OPTIONS[0],
+    customDate: '', 
+    customDetailPrompt: '',
+  };
+  const initialAvengersAvatarFormData: AvengersAvatarFormData = { 
+    inputImageFile: null,
+    gender: AVATAR_GENDER_OPTIONS[0],
+    superheroStyle: SUPERHERO_STYLE_OPTIONS[0],
+    pose: AVATAR_POSE_OPTIONS[0],
+    background: AVATAR_BACKGROUND_OPTIONS[0],
+  };
+  const initialAiProductAdFormData: AiProductAdFormData = { 
+    productName: '',
+    productCategory: PRODUCT_CATEGORY_OPTIONS[0],
+    keyFeaturesBenefits: '',
+    targetAudience: TARGET_AUDIENCE_OPTIONS[0],
+    adStyle: AD_STYLE_OPTIONS[0],
+    adDuration: AD_DURATION_OPTIONS[0].value,
+    productImageFile: null,
+  };
+  const initialAiPresentationAssistantFormData: AiPresentationAssistantFormData = {
+    presentationTopic: '',
+    keyThemesOutline: '',
+    targetAudience: PRESENTATION_AUDIENCE_OPTIONS[0],
+    presentationStyle: PRESENTATION_STYLE_OPTIONS[0],
+    numCoreSlides: NUM_CORE_SLIDES_OPTIONS[1].value, 
+  };
+  const initialAiBlogPostWriterFormData: AiBlogPostWriterFormData = { 
+    blogTopic: '',
+    keyPointsOutline: '',
+    targetKeywords: '',
+    tone: TONE_OPTIONS[0],
+    targetAudience: TARGET_AUDIENCE_OPTIONS[0],
+    desiredLength: BLOG_LENGTH_OPTIONS[1].value, 
+    language: ALL_CONTENT_LANGUAGES[0], 
+    generateFeaturedImage: true,
+  };
+  const initialEnhanceVideoFormData: EnhanceVideoFormData = { videoFile: null };
+  const initialPdfFormData: PdfToScriptFormData = { pdfFile: null, imageFile: null }; 
+  const initialTextToSongFormData: TextToSongFormData = { 
+    lyrics: '', 
+    mood: SONG_MOOD_OPTIONS[0], 
+    language: ALL_CONTENT_LANGUAGES[0],
+    aiLyricEnhancement: false 
+  };
+  const initialTextToPromptFormData: TextToPromptFormData = {
+    inputText: '',
+    targetPromptLanguage: ALL_CONTENT_LANGUAGES[0],
+  };
+  const initialImageToPromptFormData: ImageToPromptFormData = { 
+    imageFile: null,
+    targetPromptLanguage: ALL_CONTENT_LANGUAGES[0],
+  };
+  const initialAiPromptReverserTranslatorFormData: AiPromptReverserTranslatorFormData = {
+    imageFile: null,
+    targetIndianLanguage: INDIAN_LANGUAGE_OPTIONS[0],
+  };
+  const initialVoiceStyleSyncFormData: VoiceStyleSyncFormData = {
+    voiceSampleFile: null,
+    videoScript: '',
+    targetLanguage: INDIAN_LANGUAGE_OPTIONS[0],
+    customVoiceStylePrompt: DEFAULT_VOICE_STYLE_PROMPT,
+    generateConceptImage: true,
+  };
+  const initialAiAgeMorphFormData: AiAgeMorphFormData = {
+    inputImageFile: null,
+    targetAge: TARGET_AGE_OPTIONS[2], 
+    gender: GENDER_OPTIONS[0], 
+    photoStyle: PHOTO_STYLE_OPTIONS[0], 
+  };
+  const initialContentAnalyzerFormData: ContentAnalyzerFormData = { 
+    textToAnalyze: '',
+    analysisType: ANALYSIS_TYPE_OPTIONS[0],
+    specificInstructions: '',
+  };
+  
+  const initialTextToVideoFormData: TextToVideoFormData = { 
+    textPrompt: '',
+    voicePromptTranscript: '',
+    imagePromptFile: null,
+    emotionMood: VoiceEmotion.NEUTRAL,
+    numScenes: undefined,
+    sceneDescriptions: '',
+    applyLUTsColorGrading: false,
+    generateSubtitles: false,
+    subtitleLanguage: ALL_CONTENT_LANGUAGES[0],
+    sceneScriptingWithCharacters: '',
+    alignScriptToScene: false,
+    motionSpeed: AI_MOTION_SPEED_OPTIONS[0],
+    fps: AI_FPS_OPTIONS[1], 
+    aiActorFaceCustomization: AI_ACTOR_FACE_CUSTOMIZATION_OPTIONS[0],
+    useGreenScreenVirtualStudio: false,
+    
+    // Music settings initialized
+    musicEnabled: true,
+    musicGenre: MusicGenre.CINEMATIC_ORCHESTRAL,
+    musicMood: VoiceEmotion.NEUTRAL,
+    musicPrompt: '',
+  };
+
+  const initialVideoSettingsData: VideoSettingsData = {
+    platformPresetId: VIDEO_PLATFORM_PRESETS[1].id, 
+    customArtStyle: VideoStyle.CINEMATIC,
+    cameraAngles: AI_CAMERA_ANGLES_SUGGESTIONS[0],
+    transitions: AI_TRANSITIONS_SUGGESTIONS[0],
+    audioSettings: {
+      voiceoverEnabled: true,
+      voiceoverSettings: {
+        language: ALL_CONTENT_LANGUAGES[0],
+        speakerStyle: AI_VOICEOVER_SPEAKER_STYLES[1], 
+        tone: VoiceEmotion.NEUTRAL,
+        scriptForVoiceover: '',
+      },
+      musicEnabled: true,
+      musicSettings: {
+        genre: MusicGenre.CINEMATIC_ORCHESTRAL,
+        mood: VoiceEmotion.NEUTRAL,
+        customInstructions: '',
+      },
+      backgroundAmbianceEnabled: false,
+      backgroundAmbianceType: AI_BACKGROUND_AMBIANCE_TYPES[0], 
+    },
+  };
+
+
+  const [reelsCreatorFormData, setReelsCreatorFormData] = useState<ReelsCreatorFormData>(initialReelsCreatorFormData);
+  const [ideaFormData, setIdeaFormData] = useState<IdeaToScriptFormData>(initialIdeaFormData);
+  const [textToImageFormData, setTextToImageFormData] = useState<TextToImageFormData>(initialTextToImageFormData);
+  const [imageToAiImageFormData, setImageToAiImageFormData] = useState<ImageToAiImageFormData>(initialImageToAiImageFormData);
+  const [pixelArtGeneratorFormData, setPixelArtGeneratorFormData] = useState<PixelArtGeneratorFormData>(initialPixelArtGeneratorFormData); 
+  const [socialMediaTemplateFormData, setSocialMediaTemplateFormData] = useState<SocialMediaTemplateFormData>(initialSocialMediaTemplateFormData); 
+  const [avengersAvatarFormData, setAvengersAvatarFormData] = useState<AvengersAvatarFormData>(initialAvengersAvatarFormData); 
+  const [aiProductAdFormData, setAiProductAdFormData] = useState<AiProductAdFormData>(initialAiProductAdFormData); 
+  const [aiPresentationAssistantFormData, setAiPresentationAssistantFormData] = useState<AiPresentationAssistantFormData>(initialAiPresentationAssistantFormData);
+  const [aiBlogPostWriterFormData, setAiBlogPostWriterFormData] = useState<AiBlogPostWriterFormData>(initialAiBlogPostWriterFormData); 
+  const [enhanceVideoFormData, setEnhanceVideoFormData] = useState<EnhanceVideoFormData>(initialEnhanceVideoFormData);
+  const [pdfFormData, setPdfFormData] = useState<PdfToScriptFormData>(initialPdfFormData);
+  const [textToSongFormData, setTextToSongFormData] = useState<TextToSongFormData>(initialTextToSongFormData);
+  const [textToPromptFormData, setTextToPromptFormData] = useState<TextToPromptFormData>(initialTextToPromptFormData);
+  const [imageToPromptFormData, setImageToPromptFormData] = useState<ImageToPromptFormData>(initialImageToPromptFormData);
+  const [aiPromptReverserTranslatorFormData, setAiPromptReverserTranslatorFormData] = useState<AiPromptReverserTranslatorFormData>(initialAiPromptReverserTranslatorFormData);
+  const [voiceStyleSyncFormData, setVoiceStyleSyncFormData] = useState<VoiceStyleSyncFormData>(initialVoiceStyleSyncFormData);
+  const [aiAgeMorphFormData, setAiAgeMorphFormData] = useState<AiAgeMorphFormData>(initialAiAgeMorphFormData);
+  const [contentAnalyzerFormData, setContentAnalyzerFormData] = useState<ContentAnalyzerFormData>(initialContentAnalyzerFormData);
+  const [textToVideoFormData, setTextToVideoFormData] = useState<TextToVideoFormData>(initialTextToVideoFormData); 
+  const [videoSettings, setVideoSettings] = useState<VideoSettingsData>(initialVideoSettingsData);
+
+
+  const [styleSettings, setStyleSettings] = useState<StyleSettingsData>({ 
+    videoRatio: VideoRatio.SIXTEEN_NINE,
+    videoStyle: VideoStyle.CINEMATIC,
+    voiceoverLanguage: VOICEOVER_LANGUAGES[0],
+    voiceoverStyle: VOICEOVER_STYLES[0],
+    noVoiceover: false,
+  });
+  const [songStyleSettings, setSongStyleSettings] = useState<SongStyleSettingsData>(DEFAULT_SONG_STYLE_SETTINGS);
+
+
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationProgress, setGenerationProgress] = useState(0); 
+  const [generationMessage, setGenerationMessage] = useState('');
+  const [generatedItem, setGeneratedItem] = useState<GenerationResult | null>(null);
+  const [storyboardText, setStoryboardText] = useState<string | null>(null); 
+  const [conceptImageUrl, setConceptImageUrl] = useState<string | null>(null); 
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognition | null>(null);
+
+
+  const resetGenerationState = useCallback(() => {
+    setIsGenerating(false);
+    setGenerationProgress(0);
+    setGenerationMessage('');
+    setStoryboardText(null);
+    setConceptImageUrl(null);
+    setError(null);
+  }, []);
+
+  const resetAllForms = () => {
+    setReelsCreatorFormData(initialReelsCreatorFormData);
+    setIdeaFormData(initialIdeaFormData);
+    setTextToImageFormData(initialTextToImageFormData);
+    setImageToAiImageFormData(initialImageToAiImageFormData);
+    setPixelArtGeneratorFormData(initialPixelArtGeneratorFormData); 
+    setSocialMediaTemplateFormData(initialSocialMediaTemplateFormData); 
+    setAvengersAvatarFormData(initialAvengersAvatarFormData);
+    setAiProductAdFormData(initialAiProductAdFormData);
+    setAiPresentationAssistantFormData(initialAiPresentationAssistantFormData);
+    setAiBlogPostWriterFormData(initialAiBlogPostWriterFormData);
+    setEnhanceVideoFormData(initialEnhanceVideoFormData);
+    setPdfFormData(initialPdfFormData);
+    setTextToSongFormData(initialTextToSongFormData);
+    setTextToPromptFormData(initialTextToPromptFormData);
+    setImageToPromptFormData(initialImageToPromptFormData);
+    setAiPromptReverserTranslatorFormData(initialAiPromptReverserTranslatorFormData);
+    setVoiceStyleSyncFormData(initialVoiceStyleSyncFormData);
+    setAiAgeMorphFormData(initialAiAgeMorphFormData);
+    setContentAnalyzerFormData(initialContentAnalyzerFormData);
+    setTextToVideoFormData(initialTextToVideoFormData); 
+    setVideoSettings(initialVideoSettingsData);
+    setStyleSettings({ 
+      videoRatio: VideoRatio.SIXTEEN_NINE,
+      videoStyle: VideoStyle.CINEMATIC,
+      voiceoverLanguage: VOICEOVER_LANGUAGES[0],
+      voiceoverStyle: VOICEOVER_STYLES[0],
+      noVoiceover: false,
+    });
+    setSongStyleSettings(DEFAULT_SONG_STYLE_SETTINGS);
+  };
+
+
+  const handleInputTypeChange = useCallback((inputType: InputType) => {
+    resetAllForms();
+    resetGenerationState(); 
+    setGeneratedItem(null);
+    setSelectedInputType(inputType);
+    if (inputType === InputType.REELS_CREATOR) {
+      // Lock to a 9:16 preset for Reels
+      setVideoSettings(prev => ({
+        ...initialVideoSettingsData, // Reset to default video settings
+        platformPresetId: 'instagram_reel',
+      }));
+    } else {
+      setVideoSettings(initialVideoSettingsData);
+    }
+  }, [resetGenerationState]);
+
+  useEffect(() => {
+    if (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR) {
+        const adStyleAsVideoStyle = aiProductAdFormData.adStyle as VideoStyle;
+        if (Object.values(VideoStyle).includes(adStyleAsVideoStyle)) {
+             setStyleSettings(prev => ({...prev, videoStyle: adStyleAsVideoStyle }));
+        } else {
+            const knownAdStyle = AD_STYLE_OPTIONS.find(s => s === aiProductAdFormData.adStyle);
+            if (knownAdStyle && Object.values(VideoStyle).includes(knownAdStyle as VideoStyle)) {
+                 setStyleSettings(prev => ({...prev, videoStyle: knownAdStyle as VideoStyle }));
+            } else {
+                 setStyleSettings(prev => ({...prev, videoStyle: VideoStyle.CINEMATIC })); 
+            }
+        }
+    }
+  }, [aiProductAdFormData.adStyle, selectedInputType]);
+
+
+  const handleGenerate = useCallback(async () => {
+    resetGenerationState(); 
+    setIsGenerating(true);
+    setGeneratedItem(null); 
+    
+    let baseGenerationSteps = [...(GENERATION_STEPS_MAPPING[selectedInputType] || [])];
+    let currentGenerationSteps = [...baseGenerationSteps]; 
+
+    if (currentGenerationSteps.length === 0) { 
+      setError(`Generation steps not defined for ${selectedInputType}`);
+      setIsGenerating(false);
+      return;
+    }
+    
+    setGenerationMessage(currentGenerationSteps[0]); 
+    
+    let tempGeneratedItem: Partial<GenerationResult> = {};
+    let constructedVideoPromptFromAdData: string | null = null;
+    let avengerInternalPrompt: string | null = null;
+    let mainPromptForVideoGenerator: string | null = null; 
+
+
+    try {
+      for (let i = 0; i < currentGenerationSteps.length; i++) {
+          setGenerationProgress(Math.round(((i + 1) / currentGenerationSteps.length) * 100));
+          setGenerationMessage(currentGenerationSteps[i]);
+          
+          const delayDuration = [InputType.AI_PRODUCT_AD_CREATOR, InputType.AI_PRESENTATION_ASSISTANT, InputType.AI_BLOG_POST_WRITER, InputType.TEXT_TO_VIDEO_GENERATOR, InputType.REELS_CREATOR, InputType.PIXEL_ART_GENERATOR, InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR].includes(selectedInputType) ? 300 : 200;
+          await new Promise(resolve => setTimeout(resolve, delayDuration));
+          
+          if (selectedInputType === InputType.REELS_CREATOR) {
+            if (currentGenerationSteps[i].includes("Generating cinematic video scenes")) {
+                const { script, template, brandColors, logoFile, addCaptions } = reelsCreatorFormData;
+                
+                let reelPrompt = `Create a short-form vertical video (Reel) under 60 seconds using the veo-3.1-fast-generate-preview model.
+Script: "${script}"
+Template/Theme: ${template}
+Video Style: ${videoSettings.customArtStyle}
+Aspect Ratio: 9:16 (non-negotiable)
+`;
+                if(videoSettings.audioSettings.voiceoverEnabled && videoSettings.audioSettings.voiceoverSettings) {
+                    reelPrompt += `Voiceover Settings: Use a ${videoSettings.audioSettings.voiceoverSettings.speakerStyle} ${videoSettings.audioSettings.voiceoverSettings.tone} voice in ${videoSettings.audioSettings.voiceoverSettings.language}.\n`;
+                }
+                if(videoSettings.audioSettings.musicEnabled && videoSettings.audioSettings.musicSettings) {
+                    reelPrompt += `Music Settings: Genre should be ${videoSettings.audioSettings.musicSettings.genre} with a mood of ${videoSettings.audioSettings.musicSettings.mood}.\n`;
+                }
+
+                if (brandColors) reelPrompt += `Incorporate these brand colors prominently: ${brandColors}.\n`;
+                if (logoFile) reelPrompt += `Include a subtle watermark using the provided logo file concept.\n`;
+                if (addCaptions) reelPrompt += `Generate and burn-in stylized captions for any dialogue.\n`;
+
+                mainPromptForVideoGenerator = reelPrompt;
+                setStoryboardText(mainPromptForVideoGenerator);
+
+                const videoUrl = await generateAiVideo(
+                    mainPromptForVideoGenerator,
+                    "Up to 60 seconds", // Reels duration
+                    videoSettings.customArtStyle,
+                    VideoRatio.NINE_SIXTEEN
+                );
+                
+                tempGeneratedItem = { 
+                    type: 'video', 
+                    url: videoUrl, 
+                    title: `Reel for: ${script.substring(0,30) || 'AI Reel'}`, 
+                    storyboard: mainPromptForVideoGenerator, 
+                    videoStyle: videoSettings.customArtStyle, 
+                    videoRatio: VideoRatio.NINE_SIXTEEN,
+                    videoSettingsUsed: videoSettings, 
+                    hashtags: ["#AIReel", "#Veo", "#ShortFormVideo", `#${template.replace(/\s+/g, '')}`] 
+                };
+            }
+          } else if (selectedInputType === InputType.IMAGE_TO_PROMPT && currentGenerationSteps[i].includes("Generating descriptive prompt")) {
+            if (!imageToPromptFormData.imageFile) throw new Error("Image file is required for Image to Prompt.");
+            const base64Image = await readFileAsBase64(imageToPromptFormData.imageFile);
+            
+            const geminiPrompt = `Analyze this image in detail and generate a descriptive text prompt in ${imageToPromptFormData.targetPromptLanguage}. This prompt should be suitable for use with an AI image generation model (like Imagen or Midjourney) to recreate a similar image or concept. Describe the subject, style, colors, composition, and any notable elements.`;
+            
+            const generatedPromptText = await generateTextContent(geminiPrompt, "You are an AI assistant skilled at analyzing images and creating descriptive prompts for AI image generators.", base64Image);
+            
+            console.log("[DEBUG] Image to Prompt - Generated Text from API:", generatedPromptText);
+
+            if (!generatedPromptText || generatedPromptText.trim() === "") {
+                throw new Error("Image to Prompt Error: AI failed to generate a prompt for the image. The response was empty or only whitespace.");
+            }
+        
+            tempGeneratedItem = { 
+                type: 'prompt', 
+                url: `data:text/plain;charset=utf-8,${encodeURIComponent(generatedPromptText)}`, 
+                title: `Prompt for ${imageToPromptFormData.imageFile.name}`, 
+                description: generatedPromptText, 
+                hashtags: ["#ImageToPrompt", "#AIvision"] 
+            };
+            setStoryboardText(generatedPromptText);
+          } else if (selectedInputType === InputType.PIXEL_ART_GENERATOR && currentGenerationSteps[i].includes("Generating image with AI")) {
+            const { prompt, pixelStyle, resolution, numVariations, seed } = pixelArtGeneratorFormData;
+            const finalPrompt = `${prompt}, ${pixelStyle} pixel art, visually appearing as ${resolution} resolution, detailed sprites, blocky, 1:1 aspect ratio`;
+            
+            const imageUrl = await generateAiImage(
+                finalPrompt, 
+                'image/png', 
+                "1:1", 
+                seed, 
+                numVariations
+            );
+            tempGeneratedItem = { 
+                type: 'aiGeneratedImage', 
+                url: imageUrl, 
+                title: `Pixel Art: ${prompt.substring(0,20)}`, 
+                sourcePrompt: finalPrompt, 
+                hashtags: ["#PixelArt", "#AIArt", `#${pixelStyle.replace(/\s+/g, '')}`] 
+            };
+          } else if (selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR && currentGenerationSteps[i].includes("Generating social media image template")) {
+            const { logoFile, posterFile, platform, labelType, visualStyle, customDate, customDetailPrompt } = socialMediaTemplateFormData;
+            const selectedPlatformConfig = SOCIAL_MEDIA_TEMPLATE_PLATFORM_OPTIONS.find(p => p.id === platform);
+            if (!selectedPlatformConfig) throw new Error("Selected platform configuration not found for social media template.");
+
+            const aspectRatio = selectedPlatformConfig.ratio;
+            const platformName = selectedPlatformConfig.name;
+
+            let prompt = `Create a visually striking social media graphic template for ${platformName} (aspect ratio ${aspectRatio}).
+Theme: Movie promotion, event announcement, or general advertisement.
+Key Design Elements to Include (AI will GENERATE these elements, NOT embed uploaded files):
+IMPORTANT: The AI does NOT see the content of any uploaded files. It generates new visuals based on this text prompt.`;
+
+            if (logoFile) { 
+                prompt += `
+1.  **AI-Generated Logo Area:** At a professional location (e.g., top-center, top-left), design a clean, distinct area. Within this area, **GENERATE a visual element that clearly represents a placeholder for a brand logo.** For instance, if a user *might typically have* a circular red logo with a white initial, the AI should generate a subtle circular red shape or a sophisticated graphic emblem there. This area MUST look intentionally designed to hold a logo. If the user provided custom details describing their logo, try to incorporate those stylistic cues into the generated placeholder.`;
+            } else {
+                prompt += `
+1.  **General Header/Brand Area:** Design a stylish header area. (No specific logo placeholder generation as no logo file was notionally provided).`;
+            }
+
+            if (posterFile) { 
+                prompt += `
+2.  **AI-Generated Main Image/Poster Area:** In the main central part of the template, design a large, prominent, rectangular area. Within this area, **GENERATE a rich, detailed visual that clearly represents a placeholder for a movie poster or main promotional image.** For example, if a user *might typically have* a poster for an action movie, the AI should generate an exciting, dynamic image (e.g., abstract explosion of color, thematic silhouette) within this rectangle. This area must look like a deliberately designed space for a poster and be filled with AI-generated content that suggests a poster is there. If the user provided custom details describing their poster, try to incorporate those stylistic cues into the generated placeholder content.`;
+            } else {
+                prompt += `
+2.  **Main Visual Content Area:** Design a captivating central visual area relevant to the label and style. (No specific poster placeholder generation as no poster file was notionally provided).`;
+            }
+
+            prompt += `
+3.  **Label Text:** Prominently display the text "${labelType}". This text must be part of the AI-generated image.
+4.  **Label Style:** The label "${labelType}" MUST be presented in a dynamic, eye-catching "${visualStyle}" style (e.g., a 3D glowing box, a sleek shadow frame, a pop-art comic burst). This style must be very apparent and attractive, generated by the AI.`;
+
+            if (customDate && customDate.trim() !== "") {
+                prompt += `
+5.  **Event Date/Time (AI-Generated):** Visibly include the date/time: "${customDate}". This text must be part of the AI-generated image.
+    -   **Cinema-Style Graphic for Date:** This date MUST be presented with a distinct "cinema style graphic design," generated by the AI. Think classic movie premiere announcements, film reel motifs, marquee lettering, or a stylized date block that feels like it's part of a film promotion. It should be eye-catching and integrated elegantly with the label and overall design.`;
+            }
+
+            prompt += `
+Overall Design Principles:
+- Aesthetic: Modern, professional, engaging, high contrast, and designed for maximum audience attraction on social media.
+- Color Palette: Use a vibrant and professional color palette. (e.g., If a logo description in custom details suggests blues and golds, incorporate that).
+- Typography: Use bold, readable fonts for the AI-generated label and date.
+- Composition: Ensure a balanced and professional layout. The AI-generated label, date (if any), and AI-generated placeholder areas for logo/poster (if instructed) must be clearly defined, well-integrated, and easily readable.
+- If AI-generated placeholders for logo and poster are requested, ensure they are distinct and don't visually clash.
+- The placeholder areas generated by the AI should appear as if the original items were placed there without visual alteration *by the AI's generation process itself*, meaning the AI should create a clean representation within these designated zones.
+Custom Details (User Provided): ${customDetailPrompt || "Ensure a polished, professional, and high-quality look."}
+The final image should be a complete, ready-to-use template where the AI has generated specific areas and visual content within them to strongly suggest the presence and style of a logo and/or poster as described.`;
+            
+            setStoryboardText(prompt); 
+
+            const imageUrl = await generateAiImage(
+                prompt, 
+                'image/jpeg', 
+                aspectRatio, 
+                undefined, 
+                1 
+            );
+            tempGeneratedItem = { 
+                type: 'aiGeneratedImage', 
+                url: imageUrl, 
+                title: `Social Template: ${platformName} - ${labelType}`, 
+                sourcePrompt: prompt, 
+                hashtags: ["#SocialMediaTemplate", "#AIgraphic", `#${labelType.replace(/\s+/g, "")}`, `#${platformName.replace(/\s+/g, "")}`] 
+            };
+
+          } else if (selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR) {
+            if (currentGenerationSteps[i].includes("Constructing detailed multi-modal prompt")) {
+                let comprehensivePrompt = `Video Topic/Text Prompt: ${textToVideoFormData.textPrompt || "Not specified."}`;
+                if (textToVideoFormData.voicePromptTranscript) comprehensivePrompt += `\nVoice Prompt Summary: ${textToVideoFormData.voicePromptTranscript}`;
+                if (textToVideoFormData.imagePromptFile) comprehensivePrompt += `\nImage Prompt Influence: Visual style reference provided (file: ${textToVideoFormData.imagePromptFile.name}).`;
+                comprehensivePrompt += `\nOverall Emotion/Mood: ${textToVideoFormData.emotionMood}.`;
+                if (textToVideoFormData.numScenes) comprehensivePrompt += `\nTarget Number of Scenes: ${textToVideoFormData.numScenes}.`;
+                if (textToVideoFormData.sceneDescriptions) comprehensivePrompt += `\nScene Ideas/Scripts: ${textToVideoFormData.sceneDescriptions}.`;
+                
+                const currentPreset = VIDEO_PLATFORM_PRESETS.find(p => p.id === videoSettings.platformPresetId) || VIDEO_PLATFORM_PRESETS[1];
+                comprehensivePrompt += `\nPlatform/Format: ${currentPreset.label} (${currentPreset.id === 'custom' && videoSettings.videoRatioOverride ? videoSettings.videoRatioOverride : currentPreset.ratio}, ${currentPreset.resolution}).`;
+                comprehensivePrompt += `\nArt Style: ${videoSettings.customArtStyle}.`;
+                if(videoSettings.cameraAngles) comprehensivePrompt += `\nCamera Angles: ${videoSettings.cameraAngles}.`;
+                if(videoSettings.transitions) comprehensivePrompt += `\nTransitions: ${videoSettings.transitions}.`;
+
+                if (videoSettings.audioSettings.voiceoverEnabled && videoSettings.audioSettings.voiceoverSettings) {
+                    const vo = videoSettings.audioSettings.voiceoverSettings;
+                    comprehensivePrompt += `\nVoiceover: Enabled - Lang: ${vo.language}, Style: ${vo.speakerStyle}, Tone: ${vo.tone}. Script: ${vo.scriptForVoiceover ? `"${vo.scriptForVoiceover.substring(0,50)}..."` : "(derived from prompt)"}.`;
+                } else {
+                    comprehensivePrompt += `\nVoiceover: Disabled.`;
+                }
+                
+                // Using new explicit music settings from textToVideoFormData
+                if (textToVideoFormData.musicEnabled) {
+                    comprehensivePrompt += `\nMusic: Enabled - Genre: ${textToVideoFormData.musicGenre}, Mood: ${textToVideoFormData.musicMood || "(match video mood)"}. Custom: ${textToVideoFormData.musicPrompt || "None"}.`;
+                } else {
+                    comprehensivePrompt += `\nMusic: Disabled.`;
+                }
+
+                 if (videoSettings.audioSettings.backgroundAmbianceEnabled && videoSettings.audioSettings.backgroundAmbianceType) {
+                    comprehensivePrompt += `\nBackground Ambiance: ${videoSettings.audioSettings.backgroundAmbianceType}.`;
+                }
+
+                if(textToVideoFormData.applyLUTsColorGrading) comprehensivePrompt += `\nColor Grading: Apply LUTs.`;
+                if(textToVideoFormData.generateSubtitles && textToVideoFormData.subtitleLanguage) comprehensivePrompt += `\nSubtitles: Generate in ${textToVideoFormData.subtitleLanguage}.`;
+                if(textToVideoFormData.motionSpeed) comprehensivePrompt += `\nMotion Speed: ${textToVideoFormData.motionSpeed}.`;
+                if(textToVideoFormData.fps) comprehensivePrompt += `\nFPS: ${textToVideoFormData.fps}.`;
+                if(textToVideoFormData.aiActorFaceCustomization) comprehensivePrompt += `\nAI Actor/Face Style: ${textToVideoFormData.aiActorFaceCustomization}.`;
+                
+                mainPromptForVideoGenerator = comprehensivePrompt;
+                setStoryboardText(mainPromptForVideoGenerator);
+            } else if (currentGenerationSteps[i].includes("Simulating scene-by-scene video generation")) {
+                if (!mainPromptForVideoGenerator) throw new Error("Main prompt for video generator not created.");
+                
+                const currentPreset = VIDEO_PLATFORM_PRESETS.find(p => p.id === videoSettings.platformPresetId) || VIDEO_PLATFORM_PRESETS[1];
+                const finalVideoRatio = currentPreset.id === 'custom' && videoSettings.videoRatioOverride ? videoSettings.videoRatioOverride : currentPreset.ratio;
+                const targetDurationLabel = `${textToVideoFormData.numScenes ? textToVideoFormData.numScenes * 5 : 15} seconds (estimated)`; 
+                
+                const videoUrl = await generateAiVideo(
+                    mainPromptForVideoGenerator,
+                    targetDurationLabel,
+                    videoSettings.customArtStyle,
+                    finalVideoRatio
+                );
+                
+                tempGeneratedItem = { 
+                    type: 'video', 
+                    url: videoUrl, 
+                    title: `Video for: ${textToVideoFormData.textPrompt.substring(0,30) || 'AI Video'}`, 
+                    storyboard: mainPromptForVideoGenerator, 
+                    videoStyle: videoSettings.customArtStyle, 
+                    videoRatio: finalVideoRatio,
+                    videoSettingsUsed: videoSettings, 
+                    hashtags: ["#AIVideo", "#TextToVideo", `#${(videoSettings.customArtStyle as string).replace(/\s+/g, '')}`] 
+                };
+                 setConceptImageUrl(null); 
+            }
+          }
+          else if (selectedInputType === InputType.IDEA_TO_SCRIPT && currentGenerationSteps[i].includes("Drafting scenes")) {
+            const prompt = `Generate a video script based on the idea: "${ideaFormData.idea}". Tone: ${ideaFormData.tone}. Language: ${ideaFormData.language}. Approximate duration: ${ideaFormData.duration} minutes. Style: ${styleSettings.videoStyle}. Voiceover: ${styleSettings.noVoiceover ? 'None' : `${styleSettings.voiceoverLanguage}, ${styleSettings.voiceoverStyle}`}.`;
+            const script = await generateTextContent(prompt, "You are a professional screenwriter.");
+            tempGeneratedItem = { type: 'script', url: `data:text/plain;charset=utf-8,${encodeURIComponent(script)}`, title: `Script for ${ideaFormData.idea.substring(0,20)}`, scriptContent: script, hashtags: ["#AIScript", "#Screenwriting"] };
+            setStoryboardText(script);
+          } else if (selectedInputType === InputType.PDF_TO_SCRIPT && currentGenerationSteps[i].includes("Structuring video script")) {
+            const prompt = `Convert the key information from the processed PDF (and optional context image) into a video script. Desired video style: ${styleSettings.videoStyle}. Voiceover: ${styleSettings.noVoiceover ? 'None' : `${styleSettings.voiceoverLanguage}, ${styleSettings.voiceoverStyle}`}. PDF Content Summary: Extracted text from PDF. Image context: ${pdfFormData.imageFile ? 'Provided' : 'None'}.`;
+            const script = await generateTextContent(prompt, "You are an AI assistant that converts documents to video scripts.", pdfFormData.imageFile ? await readFileAsBase64(pdfFormData.imageFile) : null);
+            tempGeneratedItem = { type: 'script', url: `data:text/plain;charset=utf-8,${encodeURIComponent(script)}`, title: `Script from ${pdfFormData.pdfFile?.name || 'PDF'}`, scriptContent: script, hashtags: ["#PDFtoScript", "#VideoProduction"] };
+            setStoryboardText(script);
+          } else if (selectedInputType === InputType.TEXT_TO_SONG && currentGenerationSteps[i].includes("Generating themed album art")) {
+            const songPrompt = `Write complete song lyrics and a concise musical arrangement guide based on:
+Prompt/Lyrics Seed: "${textToSongFormData.lyrics}"
+Mood: ${textToSongFormData.mood}
+Language: ${textToSongFormData.language}
+Genre & Style: ${songStyleSettings.musicGenre}, ${songStyleSettings.vocalStyle}, ${songStyleSettings.voiceGender}
+Enhance Lyrics: ${textToSongFormData.aiLyricEnhancement ? 'Yes' : 'No'}`;
+            const songSheet = await generateTextContent(
+              songPrompt,
+              "You are a professional songwriter and music producer. Output structured song lyrics with verse/chorus labels plus a brief arrangement note."
+            );
+            const albumArtPrompt = `Album art for a ${songStyleSettings.musicGenre} song titled "${textToSongFormData.lyrics.substring(0,20) || 'Untitled Song'}" with a ${textToSongFormData.mood} mood. Style: ${songStyleSettings.vocalStyle}, ${songStyleSettings.voiceGender}.`;
+            let albumArtUrl = '';
+            try {
+              albumArtUrl = await generateAiImage(albumArtPrompt, 'image/jpeg');
+            } catch (imgErr) {
+              console.warn("Optional album art generation skipped:", imgErr);
+            }
+            tempGeneratedItem = {
+              type: 'song',
+              url: '',
+              title: textToSongFormData.lyrics.substring(0,32) || "AI Song",
+              description: songSheet,
+              scriptContent: songSheet,
+              albumArtUrl,
+              hashtags: ["#AISong", `#${songStyleSettings.musicGenre}`]
+            };
+            setStoryboardText(songSheet);
+            setConceptImageUrl(albumArtUrl || null);
+          } else if (selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR && currentGenerationSteps[i].includes("Generating image with AI")) {
+            const { prompt, aspectRatio, seed, numVariations, stylePreset } = textToImageFormData;
+            const imageUrl = await generateAiImage(prompt, 'image/jpeg', aspectRatio, seed, numVariations, stylePreset);
+            tempGeneratedItem = { 
+                type: 'aiGeneratedImage', 
+                url: imageUrl, 
+                title: `AI Image: ${prompt.substring(0,20)}`, 
+                sourcePrompt: prompt, 
+                hashtags: ["#AIArt", "#TextToImage", "#Imagen"] 
+            };
+          } else if (selectedInputType === InputType.IMAGE_TO_AI_IMAGE && currentGenerationSteps[i].includes("Generating new image")) {
+            const imageUrl = await generateAiImage(imageToAiImageFormData.prompt, 'image/jpeg', imageToAiImageFormData.aspectRatio, imageToAiImageFormData.seed, imageToAiImageFormData.numVariations, imageToAiImageFormData.stylePreset);
+            tempGeneratedItem = { type: 'aiGeneratedImage', url: imageUrl, title: `AI Image: ${imageToAiImageFormData.prompt.substring(0,20)}`, sourcePrompt: imageToAiImageFormData.prompt, hashtags: ["#AIArt", "#Imagen"] };
+          } else if (selectedInputType === InputType.AVENGERS_AVATAR_GENERATOR && currentGenerationSteps[i].includes("Generating Avengers-style avatar")) {
+            if (!avengersAvatarFormData.inputImageFile) throw new Error("Input image is required for Avengers Avatar.");
+            const base64Image = await readFileAsBase64(avengersAvatarFormData.inputImageFile);
+            const facialDesc = await generateFacialDescription(base64Image);
+            avengerInternalPrompt = constructAvengersImagenPrompt(facialDesc, avengersAvatarFormData.gender, avengersAvatarFormData.superheroStyle, avengersAvatarFormData.pose, avengersAvatarFormData.background);
+            const avatarUrl = await generateAiImage(avengerInternalPrompt, 'image/jpeg');
+            tempGeneratedItem = { type: 'aiGeneratedImage', url: avatarUrl, title: `Avengers Avatar: ${avengersAvatarFormData.superheroStyle}`, sourcePrompt: avengerInternalPrompt, hashtags: ["#AvengersAvatar", "#SuperheroAI"] };
+          } else if (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR && currentGenerationSteps[i].includes("Formulating detailed prompt")) { 
+            constructedVideoPromptFromAdData = `Create a ${aiProductAdFormData.adDuration} video ad for a ${aiProductAdFormData.productName} (${aiProductAdFormData.productCategory}). Key features: ${aiProductAdFormData.keyFeaturesBenefits}. Target audience: ${aiProductAdFormData.targetAudience}. Ad style: ${aiProductAdFormData.adStyle}. Video ratio: ${styleSettings.videoRatio}. Voiceover: ${styleSettings.noVoiceover ? 'None' : `${styleSettings.voiceoverLanguage}, ${styleSettings.voiceoverStyle}`}. ${aiProductAdFormData.productImageFile ? 'Include visuals inspired by the uploaded product image.' : ''}`;
+            setStoryboardText(constructedVideoPromptFromAdData); 
+          } else if (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR && currentGenerationSteps[i].includes("Encoding final ad")) { 
+            if (!constructedVideoPromptFromAdData) throw new Error("Video prompt not formulated for Product Ad.");
+            const videoUrl = await generateAiVideo(constructedVideoPromptFromAdData, aiProductAdFormData.adDuration, aiProductAdFormData.adStyle as VideoStyle, styleSettings.videoRatio);
+            tempGeneratedItem = { type: 'video', url: videoUrl, title: `Product Ad: ${aiProductAdFormData.productName}`, storyboard: constructedVideoPromptFromAdData, videoStyle: aiProductAdFormData.adStyle as VideoStyle, videoRatio: styleSettings.videoRatio, hashtags: ["#AIProductAd", `#${aiProductAdFormData.productCategory.replace(/\s/g, "")}`] };
+          } else if (selectedInputType === InputType.ENHANCE_VIDEO && currentGenerationSteps[i].includes("Generating AI suggestions")) {
+            const uploadedVideo = enhanceVideoFormData.videoFile;
+            let videoBase64: string | null = null;
+            let videoContextNote = '';
+            if (uploadedVideo) {
+              const maxInlineBytes = 18 * 1024 * 1024;
+              if (uploadedVideo.size <= maxInlineBytes) {
+                videoBase64 = await readFileAsBase64(uploadedVideo);
+              } else {
+                videoContextNote = `\nNote: "${uploadedVideo.name}" (${Math.round(uploadedVideo.size / (1024 * 1024))} MB) exceeds the 18 MB inline upload limit, so provide structured recommendations based on the requested style and filename.`;
+              }
+            }
+            const prompt = `${videoBase64 ? 'Analyze the attached video carefully using its actual visual scenes, lighting, framing, pacing, and audio.' : 'Analyze this video project and provide detailed enhancement suggestions.'}${videoContextNote}
+Provide detailed, actionable enhancement suggestions covering:
+- Scene-by-Scene Visual Observations & Fixes (when video is attached)
+- Color Correction & Grading: Suggest LUTs or color adjustments to achieve the target mood.
+- Audio Improvement: Suggest background music genres, sound effects, voiceover pacing, and mix cleanup.
+- Pacing & Editing: Recommend cuts, transitions, or speed changes to improve retention.
+- Visual Effects: Suggest subtle effects like film grain, light leaks, or stabilization.
+- Target Style: ${styleSettings.videoStyle}.
+Output should be a clean, structured report.`;
+            const suggestions = await generateTextContent(
+              prompt,
+              "You are a professional video editor, colorist, and sound engineer AI assistant.",
+              null,
+              undefined,
+              videoBase64,
+              videoBase64 ? 'video' : undefined
+            );
+            tempGeneratedItem = { type: 'enhancementSuggestions', url: '', title: uploadedVideo ? `Video Analysis: ${uploadedVideo.name}` : "Video Enhancement Suggestions", description: suggestions, hashtags: ["#VideoUnderstanding", "#VideoEditing", "#PostProduction"] };
+            setStoryboardText(suggestions);
+          } else if (selectedInputType === InputType.TEXT_TO_PROMPT && currentGenerationSteps[i].includes("Generating optimized prompt")) {
+            const prompt = `Convert the following text into a highly effective and concise prompt for an AI image generation model (like Imagen or Midjourney) in ${textToPromptFormData.targetPromptLanguage}. The text is: "${textToPromptFormData.inputText}"`;
+            const generatedPrompt = await generateTextContent(prompt, "You are an expert in AI prompt engineering.");
+            tempGeneratedItem = { type: 'prompt', url: `data:text/plain;charset=utf-8,${encodeURIComponent(generatedPrompt)}`, title: "Generated Prompt", description: generatedPrompt, hashtags: ["#AIPrompt", "#PromptEngineering"] };
+            setStoryboardText(generatedPrompt);
+          } else if (selectedInputType === InputType.AI_PROMPT_REVERSER_TRANSLATOR && currentGenerationSteps[i].includes("Translating English prompt")) {
+            if (!aiPromptReverserTranslatorFormData.imageFile) throw new Error("Image file is required for AI Prompt Reverser.");
+            const base64Image = await readFileAsBase64(aiPromptReverserTranslatorFormData.imageFile);
+            const reversePrompt = `Analyze this image and describe it in English to create a detailed prompt that an AI image generator could use to create a similar image. Be descriptive about subject, style, colors, and composition.`;
+            const englishPrompt = await generateTextContent(reversePrompt, "You are an AI assistant that reverse-engineers prompts from images.", base64Image);
+
+            const translatePrompt = `Translate the following English text to ${aiPromptReverserTranslatorFormData.targetIndianLanguage}: "${englishPrompt}"`;
+            const translatedPrompt = await generateTextContent(translatePrompt, "You are an expert translator.");
+            
+            const combinedDescription = `English Prompt (Reversed):\n${englishPrompt}\n\nTranslated to ${aiPromptReverserTranslatorFormData.targetIndianLanguage}:\n${translatedPrompt}`;
+            tempGeneratedItem = { type: 'narrationPackage', url: '', title: `Reversed & Translated Prompt`, description: combinedDescription, originalScript: englishPrompt, translatedScript: translatedPrompt, hashtags: ["#AItranslation", `#${aiPromptReverserTranslatorFormData.targetIndianLanguage}`] };
+            setStoryboardText(combinedDescription);
+          } else if (selectedInputType === InputType.VOICE_STYLE_SYNC && currentGenerationSteps[i].includes("Packaging narration elements")) {
+             // Voice analysis is simulated, we'll use the custom prompt.
+            const voiceStylePrompt = voiceStyleSyncFormData.customVoiceStylePrompt;
+            let translatedScript = voiceStyleSyncFormData.videoScript;
+            // Translate if source language (assumed english) is different from target
+            if (voiceStyleSyncFormData.targetLanguage.toLowerCase() !== 'english') {
+                const translatePrompt = `Translate the following video script to ${voiceStyleSyncFormData.targetLanguage}:\n\n"${voiceStyleSyncFormData.videoScript}"`;
+                translatedScript = await generateTextContent(translatePrompt, "You are an expert translator.");
+            }
+
+            let conceptImgUrl = '';
+            if (voiceStyleSyncFormData.generateConceptImage) {
+                const imagePrompt = `Create a cinematic, visually compelling concept image that represents the core theme of this video script: "${voiceStyleSyncFormData.videoScript.substring(0, 250)}...". Style: ${styleSettings.videoStyle}.`;
+                try {
+                  conceptImgUrl = await generateAiImage(imagePrompt, 'image/jpeg');
+                  setConceptImageUrl(conceptImgUrl);
+                } catch (imgErr) {
+                  console.warn("Optional concept image generation skipped:", imgErr);
+                  setConceptImageUrl(null);
+                }
+            }
+
+            tempGeneratedItem = { type: 'narrationPackage', url: '', title: "VoiceStyleSync Narration Package", voiceStylePrompt, originalScript: voiceStyleSyncFormData.videoScript, translatedScript, conceptImageUrl: conceptImgUrl, hashtags: ["#VoiceSync", "#Narration"] };
+            setStoryboardText(`Voice Style Prompt: ${voiceStylePrompt}\n\nOriginal Script: ${voiceStyleSyncFormData.videoScript.substring(0,100)}...\n\nTranslated Script: ${translatedScript.substring(0,100)}...`);
+          } else if (selectedInputType === InputType.AI_AGE_MORPH_GENERATOR && currentGenerationSteps[i].includes("Requesting image modification")) {
+            if (!aiAgeMorphFormData.inputImageFile) throw new Error("Input image is required for AI Age Morph.");
+            const base64Image = await readFileAsBase64(aiAgeMorphFormData.inputImageFile);
+            const morphedImageUrl = await generateImageModification(base64Image, aiAgeMorphFormData.targetAge, aiAgeMorphFormData.gender, aiAgeMorphFormData.photoStyle);
+            
+            const sourcePromptForMorph = `AI Age Morph generation. Input image modified to show person as ${aiAgeMorphFormData.targetAge} in a ${aiAgeMorphFormData.photoStyle} style.`;
+            tempGeneratedItem = { type: 'aiGeneratedImage', url: morphedImageUrl, title: `AI Age Morph: ${aiAgeMorphFormData.targetAge}`, sourcePrompt: sourcePromptForMorph, description: sourcePromptForMorph, hashtags: ["#AgeMorph", "#AIEdit"] };
+          } else if (selectedInputType === InputType.CONTENT_ANALYZER_RECOMMENDER && currentGenerationSteps[i].includes("Generating recommendations")) {
+            const prompt = `Perform a "${contentAnalyzerFormData.analysisType}" analysis on the following text. 
+Specific Instructions: "${contentAnalyzerFormData.specificInstructions || 'None'}"
+Text to Analyze:
+---
+${contentAnalyzerFormData.textToAnalyze}
+---
+Provide a detailed report with findings and actionable recommendations. Structure the output clearly.`;
+            const analysis = await generateTextContent(prompt, "You are an expert content strategist and editor AI.");
+            tempGeneratedItem = { type: 'contentAnalysisReport', url: '', title: `Analysis: ${contentAnalyzerFormData.analysisType}`, description: analysis, analysisContent: analysis, hashtags: ["#ContentAnalysis", "#AIStrategy"] };
+            setStoryboardText(analysis);
+          } else if (selectedInputType === InputType.AI_PRESENTATION_ASSISTANT && currentGenerationSteps[i].includes("Generating content")) {
+            const { presentationTopic, keyThemesOutline, targetAudience, presentationStyle, numCoreSlides } = aiPresentationAssistantFormData;
+            const slideStructure = Array.from({ length: numCoreSlides }, (_, i) => `{"slideNumber": ${i + 2}, "title": "...", "content": "...", "speakerNotes": "..."}`).join(', ');
+            
+            const prompt = `Generate a full presentation package as a valid JSON object.
+Topic: "${presentationTopic}"
+Key Themes: "${keyThemesOutline}"
+Target Audience: ${targetAudience}
+Presentation Style: ${presentationStyle}
+Number of Core Slides: ${numCoreSlides}
+
+The JSON response MUST follow this exact structure:
+{
+  "presentationTitle": "A suitable title for the presentation",
+  "slides": [
+    { "slideNumber": 1, "title": "Title Slide", "content": "The main title and a subtitle.", "speakerNotes": "Welcome notes for the audience." },
+    ${slideStructure},
+    { "slideNumber": ${numCoreSlides + 2}, "title": "Conclusion", "content": "Summary of key points and a call to action.", "speakerNotes": "Closing remarks and thank you." }
+  ]
+}`;
+            const systemInstruction = "You are an AI presentation creation assistant. You MUST output ONLY a valid JSON object matching the requested structure.";
+            const responseText = await generateTextContent(prompt, systemInstruction, null, 'application/json');
+            const presentationData = parseJsonResponse<{ presentationTitle: string; slides: PresentationSlideData[] }>(responseText);
+
+            if (!presentationData || !presentationData.slides) {
+              throw new Error("Failed to parse presentation data from AI. The response was not valid JSON or had the wrong structure.");
+            }
+
+            // Generate optional images for each slide; stop on first failure so the text presentation still completes
+            let slideImagesUnavailable = false;
+            for (const slide of presentationData.slides) {
+                setGenerationProgress(prev => prev + (50 / presentationData.slides.length));
+                if (slideImagesUnavailable) continue;
+                setGenerationMessage(`Designing visual concept for Slide ${slide.slideNumber}...`);
+                const imagePrompt = `Create a visually engaging, professional concept image for a presentation slide titled "${slide.title}" with content about "${slide.content.substring(0, 150)}...". Style: ${presentationStyle}, modern, clean.`;
+                try {
+                  slide.conceptImageUrl = await generateAiImage(imagePrompt, 'image/jpeg', '16:9');
+                } catch (imgErr) {
+                  console.warn(`Optional slide image generation skipped (Slide ${slide.slideNumber}):`, imgErr);
+                  slideImagesUnavailable = true;
+                }
+            }
+
+            tempGeneratedItem = { type: 'presentationPackage', url: '', title: presentationData.presentationTitle, presentationPackage: presentationData, hashtags: ["#AIPresentation", "#Slides"] };
+            setStoryboardText(`Title: ${presentationData.slides[0].title}\nContent: ${presentationData.slides[0].content}\nNotes: ${presentationData.slides[0].speakerNotes}`);
+            setConceptImageUrl(presentationData.slides[0].conceptImageUrl || null);
+          } else if (selectedInputType === InputType.AI_BLOG_POST_WRITER && currentGenerationSteps[i].includes("Drafting engaging blog post")) {
+            const { blogTopic, keyPointsOutline, targetKeywords, tone, targetAudience, desiredLength, language, generateFeaturedImage } = aiBlogPostWriterFormData;
+            const prompt = `Write a ${desiredLength}-length blog post in ${language}.
+Topic/Title: "${blogTopic}"
+Outline/Key Points: "${keyPointsOutline || 'Based on the topic'}"
+Target Keywords for SEO: "${targetKeywords || 'None specified'}"
+Tone of Voice: ${tone}
+Target Audience: ${targetAudience}
+
+The response MUST be a valid JSON object with the following structure:
+{
+  "title": "The final blog post title",
+  "content": "The full blog post content, formatted with HTML paragraphs <p> and headings <h2>, <h3>.",
+  "seoKeywords": ["keyword1", "keyword2", "keyword3"],
+  "category": "A suggested blog category"
+}`;
+            const systemInstruction = "You are an expert blog post writer and SEO specialist. You MUST output ONLY a valid JSON object matching the requested structure.";
+            const responseText = await generateTextContent(prompt, systemInstruction, null, 'application/json');
+            const blogData = parseJsonResponse<{ title: string; content: string; seoKeywords: string[]; category: string; }>(responseText);
+
+            if (!blogData || !blogData.content) {
+              throw new Error("Failed to parse blog post data from AI. The response was not valid JSON or had the wrong structure.");
+            }
+            
+            let featuredImgUrl = '';
+            if (generateFeaturedImage) {
+                setGenerationMessage("Designing featured image for blog post with AI...");
+                const imagePrompt = `A visually appealing featured image for a blog post titled "${blogData.title}". The style should be modern and relevant to the content.`;
+                try {
+                  featuredImgUrl = await generateAiImage(imagePrompt, 'image/jpeg', '16:9');
+                  setConceptImageUrl(featuredImgUrl);
+                } catch (imgErr) {
+                  console.warn("Optional featured image generation skipped:", imgErr);
+                  setConceptImageUrl(null);
+                }
+            }
+
+            tempGeneratedItem = { type: 'blogPostPackage', url: '', title: blogData.title, blogPostPackage: { ...blogData, featuredImageUrl: featuredImgUrl }, hashtags: blogData.seoKeywords?.map(k => `#${k.replace(/\s+/g, "")}`) };
+            setStoryboardText(blogData.content);
+          }
+        } 
+      
+      if (tempGeneratedItem.type) { 
+        let finalMessage = "Generation complete!";
+        if (tempGeneratedItem.type === 'video' && selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR) finalMessage = "Text-to-Video generation complete!";
+        else if (tempGeneratedItem.type === 'video' && selectedInputType === InputType.AI_PRODUCT_AD_CREATOR) finalMessage = "AI Product Video Ad complete!";
+        else if (tempGeneratedItem.type === 'video' && selectedInputType === InputType.REELS_CREATOR) finalMessage = "Reel generation complete!";
+        else if (tempGeneratedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.PIXEL_ART_GENERATOR) finalMessage = "Pixel Art generation complete!";
+        else if (tempGeneratedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR) finalMessage = "Social Media Template generation complete!";
+        else if (tempGeneratedItem.type === 'prompt' && selectedInputType === InputType.IMAGE_TO_PROMPT) finalMessage = "Image analysis complete. Prompt generated!";
+
+
+        setGenerationMessage(finalMessage);
+        if (!tempGeneratedItem.hashtags) tempGeneratedItem.hashtags = [];
+        setGeneratedItem(tempGeneratedItem as GenerationResult);
+        setError(null); 
+        setIsGenerating(false);
+      } else { 
+        const errMsg = "Generation finished but the result was incomplete or the selected tool type did not produce a direct generatable item in the loop.";
+        const finalStepExpectedTypes = [
+            InputType.IDEA_TO_SCRIPT, InputType.PDF_TO_SCRIPT, InputType.TEXT_TO_SONG, 
+            InputType.TEXT_TO_IMAGE_GENERATOR, InputType.IMAGE_TO_AI_IMAGE, InputType.AVENGERS_AVATAR_GENERATOR,
+            InputType.AI_PRODUCT_AD_CREATOR, InputType.TEXT_TO_VIDEO_GENERATOR,
+            InputType.PIXEL_ART_GENERATOR, InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR,
+            InputType.REELS_CREATOR, InputType.AI_PRESENTATION_ASSISTANT, 
+            InputType.AI_BLOG_POST_WRITER, InputType.ENHANCE_VIDEO, InputType.TEXT_TO_PROMPT,
+            InputType.IMAGE_TO_PROMPT, InputType.AI_PROMPT_REVERSER_TRANSLATOR,
+            InputType.VOICE_STYLE_SYNC, InputType.AI_AGE_MORPH_GENERATOR, 
+            InputType.CONTENT_ANALYZER_RECOMMENDER,
+        ];
+        
+        if (finalStepExpectedTypes.includes(selectedInputType)) {
+            setError(errMsg);
+            setGenerationMessage(errMsg.substring(0,100) + "...");
+            console.error("Incomplete tempGeneratedItem:", tempGeneratedItem, "for type:", selectedInputType);
+        } else {
+             console.warn("Generation loop finished, but no 'final' tempGeneratedItem was set. This might be normal for this tool type or an issue.", selectedInputType, tempGeneratedItem);
+             setGenerationMessage("Processing complete for this tool.");
+        }
+        setGeneratedItem(null);
+        setIsGenerating(false);
+      }
+
+    } catch (err) {
+      console.error("Error during generation process:", err);
+      let errorMessage = "An unknown error occurred.";
+      if (err instanceof Error) errorMessage = err.message;
+      
+      setError(`Generation Error: ${errorMessage}`);
+      setGenerationMessage("Error. " + errorMessage.substring(0,100) + "...");
+      setGeneratedItem(null); 
+      setIsGenerating(false);
+    } 
+  }, [
+    selectedInputType, ideaFormData, styleSettings, pdfFormData, textToSongFormData, 
+    songStyleSettings, enhanceVideoFormData, textToPromptFormData, 
+    textToImageFormData, imageToAiImageFormData, pixelArtGeneratorFormData, socialMediaTemplateFormData, avengersAvatarFormData, 
+    aiProductAdFormData, aiPresentationAssistantFormData, aiBlogPostWriterFormData, 
+    imageToPromptFormData, aiPromptReverserTranslatorFormData,
+    voiceStyleSyncFormData, aiAgeMorphFormData, 
+    contentAnalyzerFormData, textToVideoFormData, videoSettings, reelsCreatorFormData, resetGenerationState
+  ]);
+
+  const toggleListening = () => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognitionAPI) {
+      setError("Speech recognition is not supported by your browser.");
+      return;
+    }
+
+    const recognition = new SpeechRecognitionAPI();
+    recognition.continuous = false; 
+    recognition.interimResults = false; 
+    recognition.lang = 'en-US'; 
+
+    recognition.onstart = () => setIsListening(true);
+    recognition.onend = () => setIsListening(false);
+    recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
+      setError(`Speech recognition error: ${event.error} - ${event.message}`);
+      setIsListening(false);
+    };
+
+    recognition.onresult = (event: SpeechRecognitionEvent) => {
+      const last = event.results.length - 1;
+      const transcript = event.results[last][0].transcript.trim();
+      
+      if (transcript) {
+        setTextToVideoFormData(prev => ({ 
+            ...prev,
+            voicePromptTranscript: ((prev.voicePromptTranscript || '') + ' ' + transcript).trim(),
+            textPrompt: ((prev.textPrompt || '') + ' ' + transcript).trim() 
+        }));
+      }
+    };
+    
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  useEffect(() => { 
+    return () => {
+      recognitionRef.current?.abort(); 
+    };
+  }, []);
+
+
+
+  const renderContentProvider = () => {
+    switch (selectedInputType) {
+      case InputType.REELS_CREATOR:
+        return <ReelsCreatorForm data={reelsCreatorFormData} onChange={setReelsCreatorFormData} />;
+      case InputType.TEXT_TO_VIDEO_GENERATOR: 
+        return <PromptToVideoForm 
+                  data={textToVideoFormData} 
+                  onChange={setTextToVideoFormData} 
+                  isListening={isListening}
+                  onToggleListening={toggleListening}
+                />;
+      case InputType.PIXEL_ART_GENERATOR: 
+        return <PixelArtGeneratorForm data={pixelArtGeneratorFormData} onChange={setPixelArtGeneratorFormData} />;
+      case InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR:
+        return <SocialMediaTemplateForm data={socialMediaTemplateFormData} onChange={setSocialMediaTemplateFormData} />;
+      case InputType.IDEA_TO_SCRIPT:
+        return <IdeaToScriptForm data={ideaFormData} onChange={setIdeaFormData} />;
+      case InputType.TEXT_TO_IMAGE_GENERATOR:
+        return <TextToImageForm data={textToImageFormData} onChange={setTextToImageFormData} />;
+      case InputType.IMAGE_TO_AI_IMAGE:
+        return <ImageToAiImageForm data={imageToAiImageFormData} onChange={setImageToAiImageFormData} />;
+      case InputType.AVENGERS_AVATAR_GENERATOR: 
+        return <AvengersAvatarForm data={avengersAvatarFormData} onChange={setAvengersAvatarFormData} />;
+      case InputType.AI_PRODUCT_AD_CREATOR: 
+        return <AiProductAdForm data={aiProductAdFormData} onChange={setAiProductAdFormData} />;
+      case InputType.AI_PRESENTATION_ASSISTANT:
+        return <AiPresentationAssistantForm data={aiPresentationAssistantFormData} onChange={setAiPresentationAssistantFormData} />;
+      case InputType.AI_BLOG_POST_WRITER: 
+        return <AiBlogPostWriterForm data={aiBlogPostWriterFormData} onChange={setAiBlogPostWriterFormData} />;
+      case InputType.ENHANCE_VIDEO:
+        return <EnhanceVideoForm data={enhanceVideoFormData} onChange={setEnhanceVideoFormData} />;
+      case InputType.PDF_TO_SCRIPT:
+        return <PdfToScriptForm data={pdfFormData} onChange={setPdfFormData} />;
+      case InputType.TEXT_TO_SONG:
+        return <TextToSongForm data={textToSongFormData} onChange={setTextToSongFormData} />;
+      case InputType.TEXT_TO_PROMPT:
+        return <TextToPromptForm data={textToPromptFormData} onChange={setTextToPromptFormData} />;
+      case InputType.IMAGE_TO_PROMPT: 
+        return <ImageToPromptForm data={imageToPromptFormData} onChange={setImageToPromptFormData} />;
+      case InputType.AI_PROMPT_REVERSER_TRANSLATOR:
+        return <AiPromptReverserTranslatorForm data={aiPromptReverserTranslatorFormData} onChange={setAiPromptReverserTranslatorFormData} />;
+      case InputType.VOICE_STYLE_SYNC:
+        return <VoiceStyleSyncForm data={voiceStyleSyncFormData} onChange={setVoiceStyleSyncFormData} />;
+      case InputType.AI_AGE_MORPH_GENERATOR:
+        return <AiAgeMorphForm data={aiAgeMorphFormData} onChange={setAiAgeMorphFormData} />;
+      case InputType.CONTENT_ANALYZER_RECOMMENDER: 
+        return <ContentAnalyzerForm data={contentAnalyzerFormData} onChange={setContentAnalyzerFormData} />;
+      default:
+        return <p className="text-gray-300">Select an input type to begin.</p>;
+    }
+  };
+  
+  const renderStyleDefiner = () => {
+    if (selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR || selectedInputType === InputType.REELS_CREATOR) { 
+      return <VideoStyleDefiner settings={videoSettings} onChange={setVideoSettings} isReelMode={selectedInputType === InputType.REELS_CREATOR} hideMusicSettings={selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR} />;
+    }
+    if (selectedInputType === InputType.TEXT_TO_SONG) {
+      return <SongStyleDefiner settings={songStyleSettings} onChange={setSongStyleSettings} />;
+    }
+    if ([
+        InputType.IDEA_TO_SCRIPT,
+        InputType.PDF_TO_SCRIPT,
+        InputType.ENHANCE_VIDEO,
+        InputType.AI_PRODUCT_AD_CREATOR,
+        InputType.VOICE_STYLE_SYNC
+    ].includes(selectedInputType)) {
+        if (selectedInputType === InputType.VOICE_STYLE_SYNC) {
+         return (
+            <div className="text-sm text-gray-300 bg-violet-700/50 p-3 rounded-md">
+                <p className="font-semibold text-gray-100 mb-1">Voice Style:</p>
+                <p className="mb-2">Managed by uploaded voice sample (simulated) and/or custom voice style prompt in Step 2.</p>
+                <p className="font-semibold text-gray-100 mb-1">Conceptual Video Style:</p>
+                <p className="mb-2">General video style settings below would apply to a fully generated video. For this narration package, they are conceptual.</p>
+                <StyleDefiner settings={styleSettings} onChange={setStyleSettings} />
+            </div>
+         );
+        }
+        return <StyleDefiner settings={styleSettings} onChange={setStyleSettings} />;
+    }
+    let message = "Style definition is not applicable or is handled by the prompt/tool for this input type.";
+    if (selectedInputType === InputType.IMAGE_TO_PROMPT) message = "Target language for the generated prompt is set in Step 2. Style definition is not applicable here.";
+    else if ([InputType.TEXT_TO_IMAGE_GENERATOR, InputType.IMAGE_TO_AI_IMAGE, InputType.PIXEL_ART_GENERATOR, InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR].includes(selectedInputType)) message = "Image generation prompt and style settings are in Step 2.";
+    else if (selectedInputType === InputType.AVENGERS_AVATAR_GENERATOR) message = "Superhero style, pose, and background are configured in Step 2 for the Avengers Avatar."; 
+    else if (selectedInputType === InputType.AI_PRESENTATION_ASSISTANT) message = "Presentation audience and style are configured in Step 2. Slide visuals are 16:9 by default.";
+    else if (selectedInputType === InputType.AI_BLOG_POST_WRITER) message = "Blog post tone, audience, and length are configured in Step 2. Featured image is 16:9 if generated."; 
+    else if (selectedInputType === InputType.AI_PROMPT_REVERSER_TRANSLATOR) message = "Image analysis and language translation are handled in Step 2. Style definition is not applicable here.";
+    else if (selectedInputType === InputType.AI_AGE_MORPH_GENERATOR) message = "Target age, gender, and photo style are configured in Step 2 for AI Age Morph.";
+    else if (selectedInputType === InputType.CONTENT_ANALYZER_RECOMMENDER) message = "Analysis type and specific instructions in Step 2 guide the output style."; 
+    
+    return <p className="text-sm text-gray-400">{message}</p>;
+  }
+
+  let generateButtonText = 'Generate';
+    switch(selectedInputType) {
+        case InputType.REELS_CREATOR:
+            generateButtonText = 'Generate Reel (veo-3.1-fast-generate-preview)';
+            break;
+        case InputType.TEXT_TO_VIDEO_GENERATOR: 
+            generateButtonText = 'Generate Video (veo-3.1-fast-generate-preview)';
+            break;
+        case InputType.PIXEL_ART_GENERATOR: 
+            generateButtonText = 'Generate Pixel Art';
+            break;
+        case InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR:
+            generateButtonText = 'Generate Social Template';
+            break;
+        case InputType.IDEA_TO_SCRIPT:
+        case InputType.PDF_TO_SCRIPT:
+            generateButtonText = 'Generate Script';
+            break;
+        case InputType.TEXT_TO_IMAGE_GENERATOR:
+        case InputType.IMAGE_TO_AI_IMAGE:
+            generateButtonText = 'Generate Image (Imagen)';
+            break;
+        case InputType.AVENGERS_AVATAR_GENERATOR:
+            generateButtonText = 'Generate Superhero Avatar';
+            break;
+        case InputType.AI_PRODUCT_AD_CREATOR: 
+            generateButtonText = 'Generate Ad (veo-3.1-fast-generate-preview)';
+            break;
+        case InputType.AI_PRESENTATION_ASSISTANT: 
+            generateButtonText = 'Create Presentation Package';
+            break;
+        case InputType.AI_BLOG_POST_WRITER: 
+            generateButtonText = 'Create Blog Post';
+            break;
+        case InputType.ENHANCE_VIDEO:
+            generateButtonText = 'Get Enhancement Suggestions';
+            break;
+        case InputType.TEXT_TO_SONG:
+            generateButtonText = 'Generate Song Package';
+            break;
+        case InputType.TEXT_TO_PROMPT:
+            generateButtonText = 'Generate Prompt';
+            break;
+        case InputType.IMAGE_TO_PROMPT: 
+            generateButtonText = 'Generate Prompt from Image';
+            break;
+        case InputType.AI_PROMPT_REVERSER_TRANSLATOR:
+            generateButtonText = 'Reverse & Translate Prompt';
+            break;
+        case InputType.VOICE_STYLE_SYNC:
+            generateButtonText = 'Create Narration Package';
+            break;
+        case InputType.AI_AGE_MORPH_GENERATOR:
+            generateButtonText = 'Generate Age Morph (Gemini+Imagen)';
+            break;
+        case InputType.CONTENT_ANALYZER_RECOMMENDER: 
+            generateButtonText = 'Analyze Content';
+            break;
+        default:
+            generateButtonText = 'Generate';
+    }
+
+
+  return (
+    <div className="flex flex-col lg:flex-row gap-8 h-full">
+      {/* Left-Hand Control Panel */}
+      <div className="lg:w-1/3 bg-violet-800 p-6 rounded-lg shadow-xl space-y-6 overflow-y-auto max-h-[calc(100vh-12rem)]">
+        <div>
+          <h2 className="text-xl font-semibold text-pink-400 mb-1">Step 1: Choose Your Tool</h2>
+          <p className="text-sm text-gray-300 mb-3">What AI magic do you want to perform?</p>
+          <InputSelector selectedType={selectedInputType} onChange={handleInputTypeChange} />
+        </div>
+
+        <div>
+          <h2 className="text-xl font-semibold text-pink-400 mb-1">Step 2: Provide Your Content</h2>
+           <p className="text-sm text-gray-300 mb-3">
+            {selectedInputType === InputType.REELS_CREATOR
+                ? "Provide a script and branding details for your Reel. Style will be locked to 9:16."
+                : selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR 
+                ? "Enter text, record voice, or upload an image to kickstart your video."
+                : selectedInputType === InputType.PIXEL_ART_GENERATOR
+                    ? "Describe your pixel art, choose style, and resolution."
+                    : selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR
+                        ? "Define your template: platform, label, style. AI generates a new template with areas designed to simulate your logo/poster (uploaded files are for AI's conceptual reference only; describe their style in 'Additional Details' for better results)."
+                        : selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR
+                            ? "Describe the image you want the AI to create using a text prompt."
+                        : selectedInputType === InputType.IMAGE_TO_PROMPT 
+                            ? "Upload an image and select target language. AI will describe the image to create a prompt." 
+                            : selectedInputType === InputType.AVENGERS_AVATAR_GENERATOR
+                                ? "Upload a clear face photo and choose your superhero style."
+                                : selectedInputType === InputType.AI_PRODUCT_AD_CREATOR
+                                    ? "Fill in product details to get an AI-generated video ad (simulated veo-3.1-fast-generate-preview)."
+                                    : "Fill in the details for your chosen tool."}
+           </p>
+          {renderContentProvider()}
+        </div>
+        
+         <div>
+            <h2 className="text-xl font-semibold text-pink-400 mb-1">
+                Step 3: Define Your {
+                  selectedInputType === InputType.REELS_CREATOR ? "Reel" :
+                  selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR ? "Video" : 
+                  selectedInputType === InputType.TEXT_TO_SONG ? "Song" : 
+                  selectedInputType === InputType.AI_PRODUCT_AD_CREATOR ? "Video Ad" :
+                  selectedInputType === InputType.PIXEL_ART_GENERATOR || selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR || selectedInputType === InputType.IMAGE_TO_PROMPT || selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR ? "Output" :
+                  "Output"} Style
+            </h2>
+            <p className="text-sm text-gray-300 mb-3">
+                {selectedInputType === InputType.REELS_CREATOR
+                    ? "Customize your Reel's art style and audio. The 9:16 vertical format is locked."
+                    : selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR 
+                    ? "Select platform presets, art style, audio, and advanced video settings."
+                    : selectedInputType === InputType.PIXEL_ART_GENERATOR || selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR || selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR
+                        ? "Style, aspect ratio, etc., are set in Step 2. This step is for general output refinement if applicable."
+                        : selectedInputType === InputType.TEXT_TO_PROMPT 
+                            ? "Language and context are key for prompts." 
+                            : selectedInputType === InputType.AI_PRODUCT_AD_CREATOR
+                                ? "Set video ratio and overall style. Ad-specific details are in Step 2."
+                                : selectedInputType === InputType.IMAGE_TO_PROMPT
+                                    ? "Target language for the generated prompt is configured in Step 2."
+                                    : "Customize the look and feel."
+                }
+            </p>
+            {renderStyleDefiner()}
+        </div>
+        
+        {error && <div className="bg-red-900/60 border border-red-700 text-red-300 p-3 rounded-md text-sm break-words">{error}</div>}
+
+
+        <div>
+          <h2 className="text-xl font-semibold text-pink-400 mb-3">Step 4: Generate</h2>
+          <button
+            onClick={handleGenerate}
+            disabled={isGenerating}
+            className="w-full bg-green-500 hover:bg-green-600 disabled:bg-gray-500 text-white font-semibold py-3 px-4 rounded-lg shadow-md transition-colors flex items-center justify-center space-x-2"
+          >
+            <SparklesIcon className="w-5 h-5" />
+            <span>{isGenerating ? (generationMessage.split('...')[0] || "Generating") + '...' : generateButtonText}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Right-Hand Preview Area */}
+      <div className="lg:w-2/3 bg-violet-800 p-6 rounded-lg shadow-xl flex flex-col justify-start items-center min-h-[300px] lg:min-h-0 space-y-4">
+        {generatedItem && !isGenerating && (
+          <>
+            {storyboardText && (
+                generatedItem.type === 'enhancementSuggestions' || 
+                generatedItem.type === 'prompt' || 
+                generatedItem.type === 'narrationPackage' || 
+                generatedItem.type === 'contentAnalysisReport' || 
+                (generatedItem.type === 'video' && (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR || selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR || selectedInputType === InputType.REELS_CREATOR)) || 
+                (generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR) || 
+                generatedItem.type === 'presentationPackage' || 
+                generatedItem.type === 'blogPostPackage'
+            ) && ( 
+                <div className="w-full bg-violet-900 p-3 rounded-md max-h-40 overflow-y-auto mb-2">
+                    <h4 className="text-sm font-semibold text-pink-300 mb-1">
+                        {generatedItem.type === 'enhancementSuggestions' ? 'Enhancement Suggestions:' :
+                         generatedItem.type === 'prompt' ? 'Generated Prompt:' :
+                         generatedItem.type === 'narrationPackage' ? 'Narration Package Details:' :
+                         generatedItem.type === 'contentAnalysisReport' ? 'Content Analysis Report:' : 
+                         (generatedItem.type === 'video' && selectedInputType === InputType.AI_PRODUCT_AD_CREATOR) ? 'Video Ad Prompt (for veo-3.1-fast-generate-preview):' :
+                         (generatedItem.type === 'video' && (selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR || selectedInputType === InputType.REELS_CREATOR)) ? 'Detailed Video Plan / Storyboard:' : 
+                         (generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR) ? 'Social Template Prompt (for Imagen):' :
+                         generatedItem.type === 'presentationPackage' && generatedItem.presentationPackage?.slides[0]
+                                ? `Current Slide Preview (${generatedItem.presentationPackage?.slides[0]?.title || 'Slide'}):`
+                                : generatedItem.type === 'blogPostPackage' 
+                                    ? `Blog Post (Excerpt):`
+                                    : 'Generated Content:'}
+                    </h4>
+                    <pre className="text-xs text-gray-200 whitespace-pre-wrap">
+                        { (generatedItem.type === 'video' && (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR || selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR || selectedInputType === InputType.REELS_CREATOR)) 
+                            ? storyboardText 
+                            : (generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR)
+                                ? storyboardText 
+                                : generatedItem.type === 'presentationPackage' && generatedItem.presentationPackage?.slides[0]
+                                    ? `Title: ${generatedItem.presentationPackage.slides[0].title}\nContent: ${generatedItem.presentationPackage.slides[0].content}\nNotes: ${generatedItem.presentationPackage.slides[0].speakerNotes}`
+                                    : generatedItem.type === 'blogPostPackage' 
+                                        ? (generatedItem.blogPostPackage?.content || storyboardText)?.substring(0, 500) + '...'
+                                        : storyboardText
+                        }
+                    </pre>
+                </div>
+            )}
+             {generatedItem.type === 'blogPostPackage' && generatedItem.blogPostPackage?.featuredImageUrl && ( 
+                <div className="w-full bg-violet-900 p-3 rounded-md space-y-2 mb-2 max-h-60 overflow-y-auto">
+                    <div>
+                        <h4 className="text-sm font-semibold text-pink-300 mb-1">Generated Featured Image:</h4>
+                        <img src={generatedItem.blogPostPackage.featuredImageUrl} alt="Blog Featured Image" className="max-w-xs max-h-32 rounded-md mx-auto" />
+                    </div>
+                </div>
+            )}
+             {generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.PIXEL_ART_GENERATOR && generatedItem.sourcePrompt && (
+              <div className="w-full bg-violet-900 p-3 rounded-md max-h-40 overflow-y-auto mb-2">
+                <h4 className="text-sm font-semibold text-pink-300 mb-1">Pixel Art Prompt (for Imagen):</h4>
+                <pre className="text-xs text-gray-200 whitespace-pre-wrap">{generatedItem.sourcePrompt}</pre>
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="w-full flex-grow flex flex-col justify-center items-center">
+          {generatedItem && !isGenerating ? (
+             <div className="w-full h-full"> 
+              <EditingPreviewScreen 
+                item={generatedItem} 
+                onExport={() => setShowExportModal(true)}
+                onChatError={setError} 
+              />
+            </div>
+          ) : (
+            <PreviewArea 
+              isGenerating={isGenerating} 
+              progress={generationProgress} 
+              message={generationMessage}
+              storyboardText={storyboardText} 
+              conceptImageUrl={conceptImageUrl} 
+              selectedInputType={selectedInputType}
+            />
+          )}
+        </div>
+      </div>
+
+      {showExportModal && generatedItem && 
+        ![
+            'script', 
+            'enhancementSuggestions', 
+            'prompt',
+            'contentAnalysisReport',
+            'presentationPackage',
+            'blogPostPackage' 
+        ].includes(generatedItem.type) && (
+        <ExportModal 
+          item={generatedItem}
+          onClose={() => setShowExportModal(false)}
+          initialTitle={generatedItem.title} 
+          initialDescription={generatedItem.storyboard || generatedItem.description || generatedItem.sourcePrompt || ''} 
+          initialHashtags={generatedItem.hashtags || []} 
+        />
+      )}
+    </div>
+  );
+};
+
+export default CreationWorkflow;
