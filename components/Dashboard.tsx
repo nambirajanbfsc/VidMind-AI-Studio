@@ -216,13 +216,26 @@ const Dashboard: React.FC = () => {
               Write scripts, build shot-by-shot storyboards, analyze uploaded video clips, transcribe audio, and generate spoken WAV voiceovers. All finished projects save automatically in your browser.
             </p>
           </div>
-          <Link
-            to="/create"
-            className="inline-flex items-center justify-center px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm transition-colors shrink-0"
-          >
-            <PlusCircleIcon className="w-5 h-5 mr-2" />
-            New Project
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                navigate('/create', {
+                  state: { savedProject: undefined, initialTool: InputType.CHARACTER_STUDIO },
+                })
+              }
+              className="inline-flex items-center justify-center px-4 py-3 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-sm font-medium rounded-xl transition-colors"
+            >
+              Character Picker
+            </button>
+            <Link
+              to="/create"
+              className="inline-flex items-center justify-center px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm transition-colors"
+            >
+              <PlusCircleIcon className="w-5 h-5 mr-2" />
+              New Project
+            </Link>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-6">

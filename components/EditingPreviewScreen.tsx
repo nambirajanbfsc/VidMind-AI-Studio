@@ -20,8 +20,22 @@ import {
   TrashIcon,
   ArrowPathIcon,
 } from './icons';
-import { GenerationResult, InputType, PresentationSlideData } from '../types';
+import {
+  CharacterDeliveryStyle,
+  CharacterProfile,
+  CharacterVoiceName,
+  GenerationResult,
+  InputType,
+  PresentationSlideData,
+  SceneCharacterAssignment,
+} from '../types';
 import { SOCIAL_PLATFORMS } from '../constants';
+import {
+  CHARACTER_DELIVERY_OPTIONS,
+  CHARACTER_VOICE_OPTIONS,
+  languageToVoiceCode,
+} from '../services/characterStorage';
+import CharacterAvatar from './CharacterAvatar';
 import {
   exportGeneratedContent,
   generateTextContent,
@@ -35,46 +49,17 @@ interface EditingPreviewScreenProps {
   onChatError: (error: string) => void;
   onUpdateResult?: (updated: GenerationResult) => void;
   onRepurpose?: (targetTool: InputType, text: string, title?: string) => void;
+  characters?: CharacterProfile[];
+  defaultVoice?: CharacterVoiceName;
+  defaultSecondaryVoice?: CharacterVoiceName;
+  defaultDeliveryStyle?: CharacterDeliveryStyle;
+  defaultLanguageCode?: string;
 }
 
-type VoiceName = 'Puck' | 'Charon' | 'Kore' | 'Fenrir' | 'Zephyr';
+type VoiceName = CharacterVoiceName;
 
-const VOICE_OPTIONS: { value: VoiceName; label: string }[] = [
-  { value: 'Kore', label: 'Kore (Balanced)' },
-  { value: 'Puck', label: 'Puck (Upbeat)' },
-  { value: 'Zephyr', label: 'Zephyr (Bright)' },
-  { value: 'Charon', label: 'Charon (Deep)' },
-  { value: 'Fenrir', label: 'Fenrir (Bold)' },
-];
-
-const DELIVERY_STYLES: { value: string; label: string; prompt: string }[] = [
-  { value: 'default', label: 'Default', prompt: '' },
-  {
-    value: 'warm',
-    label: 'Warm & Inspiring',
-    prompt: 'Warm, inspiring, and genuinely encouraging delivery with natural pauses.',
-  },
-  {
-    value: 'energetic',
-    label: 'Energetic Host',
-    prompt: 'Upbeat, energetic, enthusiastic host delivery with crisp pacing.',
-  },
-  {
-    value: 'calm',
-    label: 'Calm Narrator',
-    prompt: 'Calm, steady, thoughtful documentary narrator tone.',
-  },
-  {
-    value: 'news',
-    label: 'News Anchor',
-    prompt: 'Clear, authoritative, well-paced broadcast news anchor delivery.',
-  },
-  {
-    value: 'dramatic',
-    label: 'Dramatic Storyteller',
-    prompt: 'Expressive, cinematic storytelling with dynamic emphasis and suspense.',
-  },
-];
+const VOICE_OPTIONS = CHARACTER_VOICE_OPTIONS;
+const DELIVERY_STYLES = CHARACTER_DELIVERY_OPTIONS;
 
 const VOICE_LANGUAGES: { value: string; label: string }[] = [
   { value: 'en-US', label: 'English (US)' },
@@ -243,17 +228,72 @@ const computeTextStats = (text: string) => {
   return { words, chars: cleaned.length, durationLabel };
 };
 
+const formatSrtTimestamp = (totalSeconds: number): string => {
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = Math.floor(totalSeconds % 60);
+  const ms = Math.round((totalSeconds - Math.floor(totalSeconds)) * 1000);
+  const pad = (n: number, len = 2) => String(n).padStart(len, '0');
+  return `${pad(hrs)}:${pad(mins)}:${pad(secs)},${pad(Math.min(999, ms), 3)}`;
+};
+
+const buildSrtSubtitles = (rawText: string): string => {
+  const cleaned = rawText
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[#*`>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  const words = cleaned.split(' ');
+  const chunkSize = 11;
+  const wordsPerSecond = 140 / 60;
+  const cues: string[] = [];
+  let cursorSec = 0;
+
+  for (let i = 0; i < words.length; i += chunkSize) {
+    const slice = words.slice(i, i + chunkSize);
+    const duration = Math.max(1.8, slice.length / wordsPerSecond);
+    const start = formatSrtTimestamp(cursorSec);
+    const end = formatSrtTimestamp(cursorSec + duration);
+    const line1 = slice.slice(0, 6).join(' ');
+    const line2 = slice.slice(6).join(' ');
+    cues.push(`${cues.length + 1}\n${start} --> ${end}\n${line2 ? `${line1}\n${line2}` : line1}`);
+    cursorSec += duration;
+  }
+  return cues.join('\n\n') + '\n';
+};
+
 const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
   item,
   onExport,
   onChatError,
   onUpdateResult,
   onRepurpose,
+  characters = [],
+  defaultVoice,
+  defaultSecondaryVoice,
+  defaultDeliveryStyle,
+  defaultLanguageCode,
 }) => {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [isRewriting, setIsRewriting] = useState<string | null>(null);
+  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [redoStack, setRedoStack] = useState<string[]>([]);
+
+  // Teleprompter state
+  const [showTeleprompter, setShowTeleprompter] = useState(false);
+  const [isScrolling, setIsScrolling] = useState(false);
+  const [scrollSpeed, setScrollSpeed] = useState(32);
+  const [prompterFontSize, setPrompterFontSize] = useState(34);
+  const [mirrorPrompter, setMirrorPrompter] = useState(false);
+  const prompterRef = useRef<HTMLDivElement>(null);
+
+  // Slideshow state
+  const [showSlideshow, setShowSlideshow] = useState(false);
+  const [slideshowIndex, setSlideshowIndex] = useState(0);
+  const [showSlideNotes, setShowSlideNotes] = useState(true);
 
   // Slide editing state
   const [editingSlideIdx, setEditingSlideIdx] = useState<number | null>(null);
@@ -297,7 +337,53 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
     setEditingNarrationField(null);
     setNarrationDraft('');
     setSocialDraft(null);
+    setUndoStack([]);
+    setRedoStack([]);
   }, [item.title, item.type]);
+
+  useEffect(() => {
+    if (defaultVoice) {
+      setSelectedVoice(defaultVoice);
+    }
+    if (defaultSecondaryVoice) {
+      setSecondaryVoice(defaultSecondaryVoice);
+      setVoiceMode('dialogue');
+    }
+    if (defaultDeliveryStyle) {
+      setDeliveryStyle(defaultDeliveryStyle);
+    }
+    if (defaultLanguageCode) {
+      setVoiceLanguage(defaultLanguageCode);
+    }
+  }, [defaultVoice, defaultSecondaryVoice, defaultDeliveryStyle, defaultLanguageCode]);
+
+  useEffect(() => {
+    if (!showTeleprompter || !isScrolling) return;
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      if (prompterRef.current) {
+        prompterRef.current.scrollTop += scrollSpeed * dt;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [showTeleprompter, isScrolling, scrollSpeed]);
+
+  useEffect(() => {
+    if (!showSlideshow || !item.presentationPackage?.slides?.length) return;
+    const total = item.presentationPackage.slides.length;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') setSlideshowIndex((i) => Math.min(total - 1, i + 1));
+      if (e.key === 'ArrowLeft') setSlideshowIndex((i) => Math.max(0, i - 1));
+      if (e.key === 'Escape') setShowSlideshow(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showSlideshow, item.presentationPackage]);
 
   useEffect(() => {
     return () => {
@@ -368,7 +454,12 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
 
   const textStats = useMemo(() => computeTextStats(statsSourceText), [statsSourceText]);
 
-  const applyUpdatedText = (newText: string, feedback: string) => {
+  const applyUpdatedText = (newText: string, feedback: string, trackHistory = true) => {
+    const previousText = getEditableText();
+    if (trackHistory && previousText !== newText) {
+      setUndoStack((prev) => [...prev.slice(-19), previousText]);
+      setRedoStack([]);
+    }
     let updated: GenerationResult = { ...item };
     const encoded = `data:text/plain;charset=utf-8,${encodeURIComponent(newText)}`;
 
@@ -418,6 +509,38 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
 
     onUpdateResult?.(updated);
     showToast(feedback);
+  };
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    const current = getEditableText();
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s, current]);
+    if (isEditing) setDraftText(prev);
+    applyUpdatedText(prev, 'Undid last change.', false);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    const current = getEditableText();
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s, current]);
+    if (isEditing) setDraftText(next);
+    applyUpdatedText(next, 'Redid change.', false);
+  };
+
+  const handleDownloadSrt = async (text: string) => {
+    const srt = buildSrtSubtitles(text);
+    if (!srt) {
+      showToast('No text available to export subtitles.');
+      return;
+    }
+    const safeName = getTitle().replace(/[^a-z0-9_-]+/gi, '_').slice(0, 48) || 'captions';
+    const dataUrl = `data:text/plain;charset=utf-8,${encodeURIComponent(srt)}`;
+    await exportGeneratedContent(dataUrl, `${safeName}.srt`);
+    showToast('SRT subtitles downloaded.');
   };
 
   const handleSaveSlide = () => {
@@ -796,6 +919,47 @@ ${source}`,
                 </button>
               )
             )}
+            {onUpdateResult && (undoStack.length > 0 || redoStack.length > 0) && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoStack.length === 0}
+                  className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-100 text-xs px-2 py-1.5 rounded-lg transition-colors"
+                  title="Undo"
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={redoStack.length === 0}
+                  className="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-100 text-xs px-2 py-1.5 rounded-lg transition-colors"
+                  title="Redo"
+                >
+                  Redo
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowTeleprompter(true);
+                setIsScrolling(false);
+              }}
+              className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1"
+            >
+              <PlayCircleIcon className="w-3.5 h-3.5" />
+              <span>Teleprompter</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadSrt(currentText)}
+              className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1"
+            >
+              <ArrowDownTrayIcon className="w-3.5 h-3.5" />
+              <span>SRT</span>
+            </button>
             <button
               type="button"
               onClick={() => handleDownloadFile(currentText, getTitle(), 'txt')}
@@ -975,6 +1139,122 @@ ${source}`,
       </div>
 
       <div className="flex-grow p-4 space-y-4 overflow-y-auto">
+        {((item.assignedCharacters && item.assignedCharacters.length > 0) ||
+          (item.sceneAssignments && item.sceneAssignments.length > 0)) && (
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3.5 space-y-3">
+            {item.assignedCharacters && item.assignedCharacters.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-zinc-200">
+                    Assigned Cast &amp; Avatars
+                  </h3>
+                  <span className="text-[10px] text-zinc-500">
+                    Click an avatar to load its voice
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {item.assignedCharacters.map((c) => {
+                    const liveChar = characters.find((x) => x.id === c.id) || c;
+                    const isVoiceActive = selectedVoice === liveChar.preferredVoice;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVoice(liveChar.preferredVoice);
+                          if (liveChar.deliveryStyle) setDeliveryStyle(liveChar.deliveryStyle);
+                          setVoiceLanguage(languageToVoiceCode(liveChar.defaultLanguage));
+                          showToast(`Voice set to ${liveChar.name} (${liveChar.preferredVoice}).`);
+                        }}
+                        className={`flex items-center gap-2 p-1.5 pr-2.5 rounded-lg border text-left transition-colors ${
+                          isVoiceActive
+                            ? 'bg-indigo-600/20 border-indigo-400 text-white'
+                            : 'bg-zinc-950 border-zinc-800 hover:border-zinc-600 text-zinc-200'
+                        }`}
+                      >
+                        <CharacterAvatar character={liveChar} size="sm" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium truncate max-w-[120px]">
+                            {liveChar.name}
+                          </div>
+                          <div className="text-[10px] text-zinc-400 truncate">
+                            {liveChar.preferredVoice} · {liveChar.defaultLanguage}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {item.sceneAssignments && item.sceneAssignments.length > 0 && (
+              <div className="pt-2 border-t border-zinc-800 space-y-2">
+                <div className="text-[11px] font-medium text-zinc-400">
+                  Scene Avatar Assignments
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {item.sceneAssignments.map((scene: SceneCharacterAssignment) => {
+                    const castPool =
+                      item.assignedCharacters && item.assignedCharacters.length > 0
+                        ? item.assignedCharacters
+                        : characters;
+                    return (
+                      <div
+                        key={scene.id}
+                        className="bg-zinc-950 border border-zinc-800 rounded-lg p-2 space-y-1.5"
+                      >
+                        <div className="text-[11px] font-medium text-zinc-200 truncate">
+                          <span className="text-indigo-400 mr-1">S{scene.sceneNumber}</span>
+                          {scene.sceneLabel}
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {castPool.map((c) => {
+                            const liveChar = characters.find((x) => x.id === c.id) || c;
+                            const isAssigned = scene.characterIds.includes(c.id);
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                disabled={!onUpdateResult}
+                                onClick={() => {
+                                  if (!onUpdateResult || !item.sceneAssignments) return;
+                                  const nextScenes = item.sceneAssignments.map((s) => {
+                                    if (s.id !== scene.id) return s;
+                                    const exists = s.characterIds.includes(c.id);
+                                    return {
+                                      ...s,
+                                      characterIds: exists
+                                        ? s.characterIds.filter((id) => id !== c.id)
+                                        : [...s.characterIds, c.id],
+                                    };
+                                  });
+                                  onUpdateResult({ ...item, sceneAssignments: nextScenes });
+                                  showToast(`Updated Scene ${scene.sceneNumber} cast.`);
+                                }}
+                                className={`inline-flex items-center gap-1 pl-0.5 pr-1.5 py-0.5 rounded-md border text-[10px] transition-colors ${
+                                  isAssigned
+                                    ? 'bg-indigo-600/25 border-indigo-400 text-white'
+                                    : 'bg-zinc-900 border-zinc-800 text-zinc-500 hover:text-zinc-300'
+                                }`}
+                              >
+                                <CharacterAvatar character={liveChar} size="xs" />
+                                <span className="max-w-[70px] truncate">
+                                  {liveChar.name.split(' ')[0]}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {isEditableType && item.type !== 'song' && (
           <div className="bg-zinc-900 border border-zinc-800 p-4 rounded-xl space-y-3">
             {renderEditableToolbar(
@@ -1097,7 +1377,18 @@ ${source}`,
               <span className="text-xs text-zinc-400">
                 {item.presentationPackage.slides.length} slides
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlideshowIndex(0);
+                    setShowSlideshow(true);
+                  }}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+                >
+                  <PlayCircleIcon className="w-3.5 h-3.5" />
+                  <span>Slideshow</span>
+                </button>
                 {onUpdateResult && (
                   <button
                     type="button"
@@ -1476,8 +1767,173 @@ ${source}`,
         )}
       </div>
 
+      {showTeleprompter && (
+        <div className="fixed inset-0 bg-black z-[120] flex flex-col">
+          <div className="p-4 border-b border-zinc-800 bg-zinc-950 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsScrolling((s) => !s)}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-2 rounded-lg"
+              >
+                {isScrolling ? 'Pause' : 'Play'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsScrolling(false);
+                  if (prompterRef.current) prompterRef.current.scrollTop = 0;
+                }}
+                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs px-3 py-2 rounded-lg"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setMirrorPrompter((m) => !m)}
+                className={`text-xs px-3 py-2 rounded-lg border ${
+                  mirrorPrompter
+                    ? 'bg-indigo-600/20 border-indigo-500 text-indigo-200'
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-300'
+                }`}
+              >
+                Mirror
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
+              <label className="flex items-center gap-2">
+                <span>Speed</span>
+                <input
+                  type="range"
+                  min={12}
+                  max={100}
+                  value={scrollSpeed}
+                  onChange={(e) => setScrollSpeed(Number(e.target.value))}
+                  className="accent-indigo-500 w-24"
+                />
+              </label>
+              <label className="flex items-center gap-2">
+                <span>Size</span>
+                <input
+                  type="range"
+                  min={22}
+                  max={58}
+                  value={prompterFontSize}
+                  onChange={(e) => setPrompterFontSize(Number(e.target.value))}
+                  className="accent-indigo-500 w-24"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsScrolling(false);
+                  setShowTeleprompter(false);
+                }}
+                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white"
+                aria-label="Close teleprompter"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={prompterRef}
+            className="flex-1 overflow-y-auto px-6 sm:px-16 py-24"
+          >
+            <p
+              className={`max-w-4xl mx-auto whitespace-pre-wrap text-zinc-100 leading-relaxed font-medium ${
+                mirrorPrompter ? 'scale-x-[-1]' : ''
+              }`}
+              style={{ fontSize: `${prompterFontSize}px` }}
+            >
+              {(isEditing ? draftText : getEditableText()) || 'No script content to display.'}
+            </p>
+            <div className="h-[60vh]" />
+          </div>
+        </div>
+      )}
+
+      {showSlideshow && item.presentationPackage?.slides && (
+        <div className="fixed inset-0 bg-zinc-950 z-[120] flex flex-col">
+          <div className="p-4 border-b border-zinc-800 flex items-center justify-between gap-3">
+            <div className="text-sm font-semibold text-white truncate">
+              {getTitle()} — Slide {slideshowIndex + 1} of{' '}
+              {item.presentationPackage.slides.length}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSlideNotes((n) => !n)}
+                className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-3 py-1.5 rounded-lg"
+              >
+                {showSlideNotes ? 'Hide Notes' : 'Show Notes'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSlideshow(false)}
+                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white"
+                aria-label="Close slideshow"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-12 overflow-y-auto">
+            {(() => {
+              const currentSlide = item.presentationPackage!.slides[slideshowIndex];
+              if (!currentSlide) return null;
+              return (
+                <div className="w-full max-w-4xl bg-zinc-900 border border-zinc-800 rounded-2xl p-8 sm:p-12 shadow-2xl space-y-6">
+                  <div className="text-xs font-medium text-indigo-400 uppercase tracking-wider">
+                    Slide {currentSlide.slideNumber}
+                  </div>
+                  <h2 className="text-2xl sm:text-4xl font-bold text-white">
+                    {currentSlide.title}
+                  </h2>
+                  <div className="text-base sm:text-xl text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                    {currentSlide.content}
+                  </div>
+                  {showSlideNotes && currentSlide.speakerNotes && (
+                    <div className="pt-4 border-t border-zinc-800 text-sm text-zinc-400">
+                      <span className="font-semibold text-zinc-300">Speaker Notes: </span>
+                      {currentSlide.speakerNotes}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+
+          <div className="p-4 border-t border-zinc-800 flex items-center justify-center gap-4">
+            <button
+              type="button"
+              disabled={slideshowIndex === 0}
+              onClick={() => setSlideshowIndex((i) => Math.max(0, i - 1))}
+              className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-sm text-white"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={slideshowIndex >= item.presentationPackage.slides.length - 1}
+              onClick={() =>
+                setSlideshowIndex((i) =>
+                  Math.min(item.presentationPackage!.slides.length - 1, i + 1)
+                )
+              }
+              className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm text-white font-medium"
+            >
+              Next Slide
+            </button>
+          </div>
+        </div>
+      )}
+
       {statusMessage && (
-        <div className="fixed bottom-4 right-4 bg-zinc-900 border border-indigo-500 text-white text-xs py-2 px-4 rounded-lg shadow-lg z-[110]">
+        <div className="fixed bottom-4 right-4 bg-zinc-900 border border-indigo-500 text-white text-xs py-2 px-4 rounded-lg shadow-lg z-[130]">
           {statusMessage}
         </div>
       )}

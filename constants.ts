@@ -26,6 +26,7 @@ export const INPUT_TYPE_OPTIONS = [
   { id: InputType.AI_AGE_MORPH_GENERATOR, label: "AI Age Morph", icon: UsersIcon },
   { id: InputType.CONTENT_ANALYZER_RECOMMENDER, label: "Content Analyzer", icon: ClipboardDocumentListIcon },
   { id: InputType.AUDIO_TRANSCRIBE, label: "Audio Transcribe", icon: SpeakerWaveIconFallback },
+  { id: InputType.CHARACTER_STUDIO, label: "Character Picker", icon: UsersIcon },
 ];
 
 export interface ToolCategoryConfig {
@@ -40,6 +41,7 @@ export const TOOL_CATEGORIES: ToolCategoryConfig[] = [
     id: 'writing',
     label: 'Scripts & Content',
     tools: [
+      InputType.CHARACTER_STUDIO,
       InputType.IDEA_TO_SCRIPT,
       InputType.PDF_TO_SCRIPT,
       InputType.AI_BLOG_POST_WRITER,
@@ -506,5 +508,11 @@ export const GENERATION_STEPS_MAPPING = {
     "Transcribing speech with Gemini Audio...",
     "Formatting transcript...",
     "Audio transcription complete.",
+  ],
+  [InputType.CHARACTER_STUDIO]: [
+    "Loading character profile...",
+    "Building character sheet with Gemini...",
+    "Formatting visual and voice direction...",
+    "Character sheet complete.",
   ],
 };

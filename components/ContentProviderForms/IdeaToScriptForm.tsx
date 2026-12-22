@@ -9,6 +9,12 @@ interface IdeaToScriptFormProps {
   onChange: (data: IdeaToScriptFormData) => void;
 }
 
+const STARTER_IDEAS = [
+  { label: 'Product Launch', text: 'A punchy 60-second launch film introducing a pocket solar charger for travelers.' },
+  { label: 'How-To Tutorial', text: 'A beginner-friendly walkthrough showing 5 simple smartphone lighting tricks for studio-quality videos.' },
+  { label: 'Brand Story', text: 'An inspiring short documentary about a neighborhood bakery turning family recipes into a thriving community hub.' },
+];
+
 const IdeaToScriptForm: React.FC<IdeaToScriptFormProps> = ({ data, onChange }) => {
   const handleChange = <K extends keyof IdeaToScriptFormData,>(key: K, value: IdeaToScriptFormData[K]) => {
     onChange({ ...data, [key]: value });
@@ -16,6 +22,18 @@ const IdeaToScriptForm: React.FC<IdeaToScriptFormProps> = ({ data, onChange }) =
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap gap-1.5">
+        {STARTER_IDEAS.map((starter) => (
+          <button
+            key={starter.label}
+            type="button"
+            onClick={() => handleChange('idea', starter.text)}
+            className="text-[11px] bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 hover:border-indigo-500/70 text-zinc-300 px-2.5 py-1 rounded-md transition-colors"
+          >
+            {starter.label}
+          </button>
+        ))}
+      </div>
       <div>
         <label htmlFor="idea" className="block text-sm font-medium text-zinc-200 mb-1">Your Idea</label>
         <textarea

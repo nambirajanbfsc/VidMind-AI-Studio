@@ -23,6 +23,8 @@ const getTipForTool = (selectedInputType?: InputType): string => {
       return 'Upload a video up to 18 MB to get scene-level color, audio, pacing, and editing recommendations.';
     case InputType.AUDIO_TRANSCRIBE:
       return 'Upload an audio file or record directly from your microphone for accurate Gemini Audio transcription.';
+    case InputType.CHARACTER_STUDIO:
+      return 'Configure recurring video characters with custom avatars, voice presets, and delivery styles. Preview voices live, auto-build profiles with AI, or assign avatars to specific scenes inside script and video tools.';
     case InputType.AI_PRESENTATION_ASSISTANT:
       return 'Provide your topic and outline to generate a complete slide deck with titles, content, and speaker notes.';
     case InputType.AI_BLOG_POST_WRITER:

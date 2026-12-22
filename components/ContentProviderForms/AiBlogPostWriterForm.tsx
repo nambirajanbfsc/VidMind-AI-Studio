@@ -130,11 +130,11 @@ const AiBlogPostWriterForm: React.FC<AiBlogPostWriterFormProps> = ({ data, onCha
           className="h-4 w-4 text-indigo-500 border-zinc-700 rounded bg-zinc-950 focus:ring-indigo-500 focus:ring-offset-zinc-900"
         />
         <label htmlFor="generateFeaturedImage" className="ml-2 text-sm text-zinc-300">
-          Generate Featured Image (AI)
+          Generate Featured Image (requires paid key)
         </label>
       </div>
       
-      <p className="mt-1 text-xs text-zinc-400">AI will craft an engaging blog post and optionally generate a relevant featured image for you.</p>
+      <p className="mt-1 text-xs text-zinc-400">Drafts a clean Markdown article with SEO keywords and category. Leave featured image unchecked on the free tier for faster results.</p>
     </div>
   );
 };

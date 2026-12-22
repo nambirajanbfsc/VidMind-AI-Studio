@@ -21,6 +21,7 @@ export enum InputType {
   PIXEL_ART_GENERATOR = "Pixel Art Generator",
   SOCIAL_MEDIA_TEMPLATE_GENERATOR = "Social Media Template Generator",
   AUDIO_TRANSCRIBE = "Audio Transcribe",
+  CHARACTER_STUDIO = "Character Studio",
 }
 
 export enum VideoRatio {
@@ -393,6 +394,16 @@ export interface GenerationResult {
   videoRatio?: VideoRatio | string; // For product ad video / prompt to video
   videoSettingsUsed?: VideoSettingsData; // For Text-to-Video Generator
   groundingChunks?: GroundingChunk[]; // For results using Google Search grounding
+  assignedCharacters?: CharacterProfile[]; // Cast locked into this project
+  sceneAssignments?: SceneCharacterAssignment[]; // Scene-by-scene avatar & voice mapping
+}
+
+export interface SceneCharacterAssignment {
+  id: string;
+  sceneNumber: number;
+  sceneLabel: string;
+  characterIds: string[];
+  note?: string;
 }
 
 export interface AudioTranscribeFormData {
@@ -400,6 +411,35 @@ export interface AudioTranscribeFormData {
   recordedAudioBase64?: string | null;
   recordedAudioLabel?: string;
   instructions?: string;
+}
+
+export type CharacterVoiceName = 'Puck' | 'Charon' | 'Kore' | 'Fenrir' | 'Zephyr';
+
+export type CharacterDeliveryStyle = 'default' | 'warm' | 'energetic' | 'calm' | 'news' | 'dramatic';
+
+export interface CharacterProfile {
+  id: string;
+  name: string;
+  role: string;
+  archetype: string;
+  appearance: string;
+  wardrobe: string;
+  voiceStyle: string;
+  preferredVoice: CharacterVoiceName;
+  deliveryStyle?: CharacterDeliveryStyle;
+  personality: string;
+  catchphrase?: string;
+  defaultLanguage: string;
+  accentColor: string;
+  avatarUrl?: string;
+  avatarPresetId?: string;
+  isCustom?: boolean;
+}
+
+export interface CharacterStudioFormData {
+  activeCharacterId: string | null;
+  sceneIdea: string;
+  outputFocus: 'Full Character Bible' | 'Dialogue Samples' | 'Visual Prompt Sheet' | 'Voiceover Direction';
 }
 
 export interface SavedProject {

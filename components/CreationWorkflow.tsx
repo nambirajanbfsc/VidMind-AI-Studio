@@ -13,7 +13,7 @@ import {
     PresentationSlideData,
     TextToVideoFormData, VideoSettingsData, VoiceEmotion, MusicGenre, 
     SpeechRecognition, SpeechRecognitionEvent, SpeechRecognitionErrorEvent,
-    ReelsCreatorFormData, AudioTranscribeFormData, SavedProject
+    ReelsCreatorFormData, AudioTranscribeFormData, SavedProject, CharacterProfile, CharacterStudioFormData, SceneCharacterAssignment
 } from '../types';
 import { 
     INPUT_TYPE_OPTIONS, TONE_OPTIONS, LANGUAGE_OPTIONS, DURATION_OPTIONS, 
@@ -55,6 +55,8 @@ import AiBlogPostWriterForm from './ContentProviderForms/AiBlogPostWriterForm';
 import PromptToVideoForm from './ContentProviderForms/PromptToVideoForm'; 
 import ReelsCreatorForm from './ContentProviderForms/ReelsCreatorForm';
 import AudioTranscribeForm from './ContentProviderForms/AudioTranscribeForm';
+import CharacterStudioForm from './ContentProviderForms/CharacterStudioForm';
+import CharacterPicker from './CharacterPicker';
 import SongStyleDefiner from './SongStyleDefiner'; 
 import StyleDefiner from './StyleDefiner';
 import VideoStyleDefiner from './VideoStyleDefiner'; 
@@ -63,6 +65,17 @@ import EditingPreviewScreen from './EditingPreviewScreen';
 import ExportModal from './ExportModal'; 
 import { generateTextContent, generateAiImage, generateImageModification, parseJsonResponse, generateFacialDescription, constructAvengersImagenPrompt, transcribeAudio } from '../services/aiService';
 import { saveProject } from '../services/projectStorage';
+import {
+  buildCharacterPromptBlock,
+  createDefaultSceneAssignments,
+  deleteCharacter,
+  duplicateCharacter,
+  getCharacters,
+  importCharactersFromJson,
+  languageToVoiceCode,
+  resetCharactersToDefaults,
+  saveCharacter,
+} from '../services/characterStorage';
 import { SparklesIcon } from './icons';
 
 
@@ -153,7 +166,7 @@ const CreationWorkflow: React.FC = () => {
     targetAudience: TARGET_AUDIENCE_OPTIONS[0],
     desiredLength: BLOG_LENGTH_OPTIONS[1].value, 
     language: ALL_CONTENT_LANGUAGES[0], 
-    generateFeaturedImage: true,
+    generateFeaturedImage: false,
   };
   const initialEnhanceVideoFormData: EnhanceVideoFormData = { videoFile: null };
   const initialPdfFormData: PdfToScriptFormData = { pdfFile: null, imageFile: null }; 
@@ -179,8 +192,8 @@ const CreationWorkflow: React.FC = () => {
     voiceSampleFile: null,
     videoScript: '',
     targetLanguage: INDIAN_LANGUAGE_OPTIONS[0],
-    customVoiceStylePrompt: DEFAULT_VOICE_STYLE_PROMPT,
-    generateConceptImage: true,
+    customVoiceStylePrompt: '',
+    generateConceptImage: false,
   };
   const initialAiAgeMorphFormData: AiAgeMorphFormData = {
     inputImageFile: null,
@@ -269,6 +282,17 @@ const CreationWorkflow: React.FC = () => {
   const [aiAgeMorphFormData, setAiAgeMorphFormData] = useState<AiAgeMorphFormData>(initialAiAgeMorphFormData);
   const [contentAnalyzerFormData, setContentAnalyzerFormData] = useState<ContentAnalyzerFormData>(initialContentAnalyzerFormData);
   const [audioTranscribeFormData, setAudioTranscribeFormData] = useState<AudioTranscribeFormData>(initialAudioTranscribeFormData);
+  const [characters, setCharacters] = useState<CharacterProfile[]>(() => getCharacters());
+  const [selectedCharacterIds, setSelectedCharacterIds] = useState<string[]>([]);
+  const [sceneAssignments, setSceneAssignments] = useState<SceneCharacterAssignment[]>(() =>
+    createDefaultSceneAssignments(3)
+  );
+  const [autoApplyVoice, setAutoApplyVoice] = useState(true);
+  const [characterStudioFormData, setCharacterStudioFormData] = useState<CharacterStudioFormData>(() => ({
+    activeCharacterId: getCharacters()[0]?.id || null,
+    sceneIdea: '',
+    outputFocus: 'Full Character Bible',
+  }));
   const [textToVideoFormData, setTextToVideoFormData] = useState<TextToVideoFormData>(initialTextToVideoFormData); 
   const [videoSettings, setVideoSettings] = useState<VideoSettingsData>(initialVideoSettingsData);
 
@@ -314,6 +338,12 @@ const CreationWorkflow: React.FC = () => {
       setCurrentProjectId(proj.id);
       setStoryboardText(proj.result.storyboard || proj.result.scriptContent || null);
       setConceptImageUrl(proj.result.conceptImageUrl || proj.result.albumArtUrl || null);
+      if (proj.result.assignedCharacters?.length) {
+        setSelectedCharacterIds(proj.result.assignedCharacters.map((c) => c.id));
+      }
+      if (proj.result.sceneAssignments?.length) {
+        setSceneAssignments(proj.result.sceneAssignments);
+      }
       setError(null);
     } else if (state?.initialTool) {
       setSelectedInputType(state.initialTool);
@@ -322,6 +352,34 @@ const CreationWorkflow: React.FC = () => {
       resetGenerationState();
     }
   }, [location.state, resetGenerationState]);
+
+  useEffect(() => {
+    if (!autoApplyVoice || selectedCharacterIds.length === 0) return;
+    const primary = characters.find((c) => c.id === selectedCharacterIds[0]);
+    if (!primary) return;
+    if (VOICEOVER_LANGUAGES.includes(primary.defaultLanguage)) {
+      setStyleSettings((prev) =>
+        prev.voiceoverLanguage === primary.defaultLanguage
+          ? prev
+          : { ...prev, voiceoverLanguage: primary.defaultLanguage }
+      );
+      setVideoSettings((prev) =>
+        prev.audioSettings.voiceoverSettings &&
+        prev.audioSettings.voiceoverSettings.language !== primary.defaultLanguage
+          ? {
+              ...prev,
+              audioSettings: {
+                ...prev.audioSettings,
+                voiceoverSettings: {
+                  ...prev.audioSettings.voiceoverSettings,
+                  language: primary.defaultLanguage,
+                },
+              },
+            }
+          : prev
+      );
+    }
+  }, [autoApplyVoice, selectedCharacterIds, characters]);
 
   const resetAllForms = () => {
     setReelsCreatorFormData(initialReelsCreatorFormData);
@@ -462,17 +520,44 @@ const CreationWorkflow: React.FC = () => {
     let constructedVideoPromptFromAdData: string | null = null;
     let avengerInternalPrompt: string | null = null;
     let mainPromptForVideoGenerator: string | null = null; 
-
+    const selectedCharacters = characters.filter((c) => selectedCharacterIds.includes(c.id));
+    const activeSceneAssignments = sceneAssignments.filter((s) => s.characterIds.length > 0);
+    const characterContextBlock = buildCharacterPromptBlock(
+      selectedCharacters,
+      activeSceneAssignments
+    );
 
     try {
       for (let i = 0; i < currentGenerationSteps.length; i++) {
           setGenerationProgress(Math.round(((i + 1) / currentGenerationSteps.length) * 100));
           setGenerationMessage(currentGenerationSteps[i]);
           
-          const delayDuration = [InputType.AI_PRODUCT_AD_CREATOR, InputType.AI_PRESENTATION_ASSISTANT, InputType.AI_BLOG_POST_WRITER, InputType.TEXT_TO_VIDEO_GENERATOR, InputType.REELS_CREATOR, InputType.PIXEL_ART_GENERATOR, InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR].includes(selectedInputType) ? 300 : 200;
+          const delayDuration = [InputType.AI_PRODUCT_AD_CREATOR, InputType.AI_PRESENTATION_ASSISTANT, InputType.AI_BLOG_POST_WRITER, InputType.TEXT_TO_VIDEO_GENERATOR, InputType.REELS_CREATOR, InputType.PIXEL_ART_GENERATOR, InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR].includes(selectedInputType) ? 200 : 120;
           await new Promise(resolve => setTimeout(resolve, delayDuration));
           
-          if (selectedInputType === InputType.REELS_CREATOR) {
+          if (selectedInputType === InputType.CHARACTER_STUDIO && currentGenerationSteps[i].includes("Building character sheet")) {
+            const activeChar =
+              characters.find((c) => c.id === characterStudioFormData.activeCharacterId) ||
+              characters[0];
+            if (!activeChar) throw new Error('Please select or create a character first.');
+            const sheetPrompt = `Create a thorough, production-ready ${characterStudioFormData.outputFocus} for the following character:
+${buildCharacterPromptBlock([activeChar])}
+${characterStudioFormData.sceneIdea.trim() ? `\nSpecific Scene / Context: ${characterStudioFormData.sceneIdea.trim()}` : ''}
+
+Format with clear headings covering visual consistency cues, voice & pacing instructions, personality guardrails, sample lines/hooks, and camera framing recommendations.`;
+            const sheet = await generateTextContent(
+              sheetPrompt,
+              'You are a creative director and character showrunner crafting reusable studio character guides.'
+            );
+            tempGeneratedItem = {
+              type: 'script',
+              url: `data:text/plain;charset=utf-8,${encodeURIComponent(sheet)}`,
+              title: `Character Sheet: ${activeChar.name}`,
+              scriptContent: sheet,
+              hashtags: ['#CharacterStudio', `#${activeChar.name.replace(/\s+/g, '')}`],
+            };
+            setStoryboardText(sheet);
+          } else if (selectedInputType === InputType.REELS_CREATOR) {
             if (currentGenerationSteps[i].includes("Generating cinematic video scenes")) {
                 const { script, template, brandColors, logoFile, addCaptions } = reelsCreatorFormData;
                 
@@ -484,7 +569,7 @@ Voiceover: ${videoSettings.audioSettings.voiceoverEnabled && videoSettings.audio
 Music Mood: ${videoSettings.audioSettings.musicEnabled && videoSettings.audioSettings.musicSettings ? `${videoSettings.audioSettings.musicSettings.genre}, ${videoSettings.audioSettings.musicSettings.mood}` : 'None'}
 ${brandColors ? `Brand Colors: ${brandColors}` : ''}
 ${logoFile ? `Brand Watermark Note: Incorporate logo placement concept.` : ''}
-${addCaptions ? `Include timed on-screen caption cues.` : ''}
+${addCaptions ? `Include timed on-screen caption cues.` : ''}${characterContextBlock}
 
 Format with:
 1. Hook (0-3s)
@@ -694,7 +779,7 @@ The final image should be a complete, ready-to-use template where the AI has gen
                 const finalVideoRatio = currentPreset.id === 'custom' && videoSettings.videoRatioOverride ? videoSettings.videoRatioOverride : currentPreset.ratio;
                 
                 const storyboard = await generateTextContent(
-                  `Expand the following video brief into a detailed, production-ready shot-by-shot storyboard, voiceover script, camera direction, lighting notes, and sound cues:\n\n${mainPromptForVideoGenerator}`,
+                  `Expand the following video brief into a detailed, production-ready shot-by-shot storyboard, voiceover script, camera direction, lighting notes, and sound cues:\n\n${mainPromptForVideoGenerator}${characterContextBlock}`,
                   "You are an award-winning commercial film director and storyboard artist."
                 );
                 setStoryboardText(storyboard);
@@ -714,7 +799,7 @@ The final image should be a complete, ready-to-use template where the AI has gen
             }
           }
           else if (selectedInputType === InputType.IDEA_TO_SCRIPT && currentGenerationSteps[i].includes("Drafting scenes")) {
-            const prompt = `Generate a video script based on the idea: "${ideaFormData.idea}". Tone: ${ideaFormData.tone}. Language: ${ideaFormData.language}. Approximate duration: ${ideaFormData.duration} minutes. Style: ${styleSettings.videoStyle}. Voiceover: ${styleSettings.noVoiceover ? 'None' : `${styleSettings.voiceoverLanguage}, ${styleSettings.voiceoverStyle}`}.`;
+            const prompt = `Generate a video script based on the idea: "${ideaFormData.idea}". Tone: ${ideaFormData.tone}. Language: ${ideaFormData.language}. Approximate duration: ${ideaFormData.duration} minutes. Style: ${styleSettings.videoStyle}. Voiceover: ${styleSettings.noVoiceover ? 'None' : `${styleSettings.voiceoverLanguage}, ${styleSettings.voiceoverStyle}`}.${characterContextBlock}`;
             const script = await generateTextContent(prompt, "You are a professional screenwriter.");
             tempGeneratedItem = { type: 'script', url: `data:text/plain;charset=utf-8,${encodeURIComponent(script)}`, title: `Script for ${ideaFormData.idea.substring(0,20)}`, scriptContent: script, hashtags: ["#AIScript", "#Screenwriting"] };
             setStoryboardText(script);
@@ -730,7 +815,7 @@ The final image should be a complete, ready-to-use template where the AI has gen
             const prompt = `Read the attached PDF document${pdfFormData.pdfFile ? ` ("${pdfFormData.pdfFile.name}")` : ''}${imageBase64 ? ' and context image' : ''}, extract the key takeaways, and convert them into a well-structured, ready-to-record video script.
 Desired video style: ${styleSettings.videoStyle}.
 Voiceover: ${styleSettings.noVoiceover ? 'None (on-screen text and visuals only)' : `${styleSettings.voiceoverLanguage}, ${styleSettings.voiceoverStyle}`}.
-Include clear scene headings, visual cues, and spoken narration lines.`;
+Include clear scene headings, visual cues, and spoken narration lines.${characterContextBlock}`;
             const script = await generateTextContent(
               prompt,
               "You are an expert video producer who converts real documents and PDFs into engaging, accurate video scripts.",
@@ -747,7 +832,7 @@ Prompt/Lyrics Seed: "${textToSongFormData.lyrics}"
 Mood: ${textToSongFormData.mood}
 Language: ${textToSongFormData.language}
 Genre & Style: ${songStyleSettings.musicGenre}, ${songStyleSettings.vocalStyle}, ${songStyleSettings.voiceGender}
-Enhance Lyrics: ${textToSongFormData.aiLyricEnhancement ? 'Yes' : 'No'}`;
+Enhance Lyrics: ${textToSongFormData.aiLyricEnhancement ? 'Yes' : 'No'}${characterContextBlock}`;
             const songSheet = await generateTextContent(
               songPrompt,
               "You are a professional songwriter and music producer. Output structured song lyrics with verse/chorus labels plus a brief arrangement note."
@@ -796,7 +881,7 @@ Enhance Lyrics: ${textToSongFormData.aiLyricEnhancement ? 'Yes' : 'No'}`;
           } else if (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR && currentGenerationSteps[i].includes("Encoding final ad")) { 
             if (!constructedVideoPromptFromAdData) throw new Error("Video prompt not formulated for Product Ad.");
             const adScript = await generateTextContent(
-              `Turn this product video ad brief into a ready-to-shoot commercial script with timestamps, visual shot list, voiceover lines, on-screen text overlays, and strong call-to-action:\n\n${constructedVideoPromptFromAdData}`,
+              `Turn this product video ad brief into a ready-to-shoot commercial script with timestamps, visual shot list, voiceover lines, on-screen text overlays, and strong call-to-action:\n\n${constructedVideoPromptFromAdData}${characterContextBlock}`,
               "You are a senior commercial ad director and copywriter."
             );
             setStoryboardText(adScript);
@@ -842,7 +927,7 @@ Output should be a clean, structured report.`;
             tempGeneratedItem = { type: 'enhancementSuggestions', url: '', title: uploadedVideo ? `Video Analysis: ${uploadedVideo.name}` : "Video Enhancement Suggestions", description: suggestions, hashtags: ["#VideoUnderstanding", "#VideoEditing", "#PostProduction"] };
             setStoryboardText(suggestions);
           } else if (selectedInputType === InputType.TEXT_TO_PROMPT && currentGenerationSteps[i].includes("Generating optimized prompt")) {
-            const prompt = `Convert the following text into a highly effective and concise prompt for an AI image generation model (like Imagen or Midjourney) in ${textToPromptFormData.targetPromptLanguage}. The text is: "${textToPromptFormData.inputText}"`;
+            const prompt = `Convert the following text into a highly effective and concise prompt for an AI image generation model in ${textToPromptFormData.targetPromptLanguage}. The text is: "${textToPromptFormData.inputText}"${characterContextBlock}`;
             const generatedPrompt = await generateTextContent(prompt, "You are an expert in AI prompt engineering.");
             tempGeneratedItem = { type: 'prompt', url: `data:text/plain;charset=utf-8,${encodeURIComponent(generatedPrompt)}`, title: "Generated Prompt", description: generatedPrompt, hashtags: ["#AIPrompt", "#PromptEngineering"] };
             setStoryboardText(generatedPrompt);
@@ -883,11 +968,14 @@ Output should be a clean, structured report.`;
                 : detectedStyle.trim();
             }
             if (!voiceStylePrompt) {
-              voiceStylePrompt = DEFAULT_VOICE_STYLE_PROMPT;
+              voiceStylePrompt =
+                selectedCharacters.length > 0
+                  ? `${selectedCharacters[0].name} (${selectedCharacters[0].role}): ${selectedCharacters[0].voiceStyle}`
+                  : DEFAULT_VOICE_STYLE_PROMPT;
             }
             let translatedScript = voiceStyleSyncFormData.videoScript;
             if (voiceStyleSyncFormData.targetLanguage.toLowerCase() !== 'english') {
-                const translatePrompt = `Translate the following video script to ${voiceStyleSyncFormData.targetLanguage}:\n\n"${voiceStyleSyncFormData.videoScript}"`;
+                const translatePrompt = `Translate the following video script to ${voiceStyleSyncFormData.targetLanguage}:\n\n"${voiceStyleSyncFormData.videoScript}"${characterContextBlock}`;
                 translatedScript = await generateTextContent(translatePrompt, "You are an expert translator.");
             }
 
@@ -942,7 +1030,7 @@ The JSON response MUST follow this exact structure:
     ${slideStructure},
     { "slideNumber": ${numCoreSlides + 2}, "title": "Conclusion", "content": "Summary of key points and a call to action.", "speakerNotes": "Closing remarks and thank you." }
   ]
-}`;
+}${characterContextBlock}`;
             const systemInstruction = "You are an AI presentation creation assistant. You MUST output ONLY a valid JSON object matching the requested structure.";
             const responseText = await generateTextContent(prompt, systemInstruction, null, 'application/json');
             const presentationData = parseJsonResponse<{ presentationTitle: string; slides: PresentationSlideData[] }>(responseText);
@@ -951,24 +1039,9 @@ The JSON response MUST follow this exact structure:
               throw new Error("Failed to parse presentation data from AI. The response was not valid JSON or had the wrong structure.");
             }
 
-            // Generate optional images for each slide; stop on first failure so the text presentation still completes
-            let slideImagesUnavailable = false;
-            for (const slide of presentationData.slides) {
-                setGenerationProgress(prev => prev + (50 / presentationData.slides.length));
-                if (slideImagesUnavailable) continue;
-                setGenerationMessage(`Designing visual concept for Slide ${slide.slideNumber}...`);
-                const imagePrompt = `Create a visually engaging, professional concept image for a presentation slide titled "${slide.title}" with content about "${slide.content.substring(0, 150)}...". Style: ${presentationStyle}, modern, clean.`;
-                try {
-                  slide.conceptImageUrl = await generateAiImage(imagePrompt, 'image/jpeg', '16:9');
-                } catch (imgErr) {
-                  console.warn(`Optional slide image generation skipped (Slide ${slide.slideNumber}):`, imgErr);
-                  slideImagesUnavailable = true;
-                }
-            }
-
             tempGeneratedItem = { type: 'presentationPackage', url: '', title: presentationData.presentationTitle, presentationPackage: presentationData, hashtags: ["#AIPresentation", "#Slides"] };
             setStoryboardText(`Title: ${presentationData.slides[0].title}\nContent: ${presentationData.slides[0].content}\nNotes: ${presentationData.slides[0].speakerNotes}`);
-            setConceptImageUrl(presentationData.slides[0].conceptImageUrl || null);
+            setConceptImageUrl(null);
           } else if (selectedInputType === InputType.AI_BLOG_POST_WRITER && currentGenerationSteps[i].includes("Drafting engaging blog post")) {
             const { blogTopic, keyPointsOutline, targetKeywords, tone, targetAudience, desiredLength, language, generateFeaturedImage } = aiBlogPostWriterFormData;
             const prompt = `Write a ${desiredLength}-length blog post in ${language}.
@@ -984,7 +1057,7 @@ The response MUST be a valid JSON object with the following structure:
   "content": "The full blog post content formatted in clean Markdown using ## headings, ### subheadings, bullet lists (- ), **bold**, and clear blank lines between paragraphs. Do NOT use HTML tags.",
   "seoKeywords": ["keyword1", "keyword2", "keyword3"],
   "category": "A suggested blog category"
-}`;
+}${characterContextBlock}`;
             const systemInstruction = "You are an expert blog post writer and SEO specialist. You MUST output ONLY a valid JSON object matching the requested structure.";
             const responseText = await generateTextContent(prompt, systemInstruction, null, 'application/json');
             const blogData = parseJsonResponse<{ title: string; content: string; seoKeywords: string[]; category: string; }>(responseText);
@@ -1020,6 +1093,17 @@ The response MUST be a valid JSON object with the following structure:
         else if (selectedInputType === InputType.IMAGE_TO_PROMPT) finalMessage = "Image analysis complete & saved!";
 
         if (!tempGeneratedItem.hashtags) tempGeneratedItem.hashtags = [];
+        if (selectedInputType === InputType.CHARACTER_STUDIO) {
+          const activeChar =
+            characters.find((c) => c.id === characterStudioFormData.activeCharacterId) ||
+            characters[0];
+          if (activeChar) tempGeneratedItem.assignedCharacters = [activeChar];
+        } else if (selectedCharacters.length > 0) {
+          tempGeneratedItem.assignedCharacters = selectedCharacters;
+          if (activeSceneAssignments.length > 0) {
+            tempGeneratedItem.sceneAssignments = activeSceneAssignments;
+          }
+        }
         const finalResult = tempGeneratedItem as GenerationResult;
         const saved = saveProject(selectedInputType, finalResult);
         setCurrentProjectId(saved.id);
@@ -1038,7 +1122,7 @@ The response MUST be a valid JSON object with the following structure:
             InputType.AI_BLOG_POST_WRITER, InputType.ENHANCE_VIDEO, InputType.TEXT_TO_PROMPT,
             InputType.IMAGE_TO_PROMPT, InputType.AI_PROMPT_REVERSER_TRANSLATOR,
             InputType.VOICE_STYLE_SYNC, InputType.AI_AGE_MORPH_GENERATOR, 
-            InputType.CONTENT_ANALYZER_RECOMMENDER, InputType.AUDIO_TRANSCRIBE,
+            InputType.CONTENT_ANALYZER_RECOMMENDER, InputType.AUDIO_TRANSCRIBE, InputType.CHARACTER_STUDIO,
         ];
         
         if (finalStepExpectedTypes.includes(selectedInputType)) {
@@ -1070,8 +1154,19 @@ The response MUST be a valid JSON object with the following structure:
     aiProductAdFormData, aiPresentationAssistantFormData, aiBlogPostWriterFormData, 
     imageToPromptFormData, aiPromptReverserTranslatorFormData,
     voiceStyleSyncFormData, aiAgeMorphFormData, 
-    contentAnalyzerFormData, audioTranscribeFormData, textToVideoFormData, videoSettings, reelsCreatorFormData, resetGenerationState
+    contentAnalyzerFormData, audioTranscribeFormData, textToVideoFormData, videoSettings, reelsCreatorFormData, characters, selectedCharacterIds, sceneAssignments, characterStudioFormData, resetGenerationState
   ]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isGenerating) {
+        e.preventDefault();
+        handleGenerate();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleGenerate, isGenerating]);
 
   const toggleListening = () => {
     if (isListening) {
@@ -1172,6 +1267,58 @@ The response MUST be a valid JSON object with the following structure:
         return <ContentAnalyzerForm data={contentAnalyzerFormData} onChange={setContentAnalyzerFormData} />;
       case InputType.AUDIO_TRANSCRIBE:
         return <AudioTranscribeForm data={audioTranscribeFormData} onChange={setAudioTranscribeFormData} />;
+      case InputType.CHARACTER_STUDIO:
+        return (
+          <CharacterStudioForm
+            characters={characters}
+            data={characterStudioFormData}
+            onChange={setCharacterStudioFormData}
+            onSaveCharacter={(profile) => setCharacters(saveCharacter(profile))}
+            onDuplicateCharacter={(id) => {
+              const res = duplicateCharacter(id);
+              setCharacters(res.list);
+              return res.created;
+            }}
+            onDeleteCharacter={(id) => {
+              const next = deleteCharacter(id);
+              setCharacters(next);
+              setSelectedCharacterIds((prev) => prev.filter((x) => x !== id));
+              setSceneAssignments((prev) =>
+                prev.map((s) => ({
+                  ...s,
+                  characterIds: s.characterIds.filter((x) => x !== id),
+                }))
+              );
+            }}
+            onImportCharacters={(raw) => {
+              const res = importCharactersFromJson(raw);
+              setCharacters(res.characters);
+              return res.imported;
+            }}
+            onResetCharacters={() => {
+              const defaults = resetCharactersToDefaults();
+              setCharacters(defaults);
+              setCharacterStudioFormData((prev) => ({
+                ...prev,
+                activeCharacterId: defaults[0]?.id || null,
+              }));
+            }}
+            onUseCharacterInTool={(charId, targetTool) => {
+              resetGenerationState();
+              setGeneratedItem(null);
+              setCurrentProjectId(undefined);
+              setSelectedCharacterIds([charId]);
+              setSceneAssignments(createDefaultSceneAssignments(3, [charId]));
+              setSelectedInputType(targetTool);
+              if (targetTool === InputType.REELS_CREATOR) {
+                setVideoSettings((prev) => ({
+                  ...initialVideoSettingsData,
+                  platformPresetId: 'instagram_reel',
+                }));
+              }
+            }}
+          />
+        );
       default:
         return <p className="text-zinc-300">Select an input type to begin.</p>;
     }
@@ -1195,7 +1342,7 @@ The response MUST be a valid JSON object with the following structure:
          return (
             <div className="text-sm text-zinc-300 bg-zinc-950/70 p-3 rounded-md">
                 <p className="font-semibold text-zinc-100 mb-1">Voice Style:</p>
-                <p className="mb-2">Managed by uploaded voice sample (simulated) and/or custom voice style prompt in Step 2.</p>
+                <p className="mb-2">Managed by your uploaded voice sample (analyzed with Gemini Audio) and/or custom voice prompt in Step 2.</p>
                 <p className="font-semibold text-zinc-100 mb-1">Conceptual Video Style:</p>
                 <p className="mb-2">General video style settings below would apply to a fully generated video. For this narration package, they are conceptual.</p>
                 <StyleDefiner settings={styleSettings} onChange={setStyleSettings} />
@@ -1278,6 +1425,9 @@ The response MUST be a valid JSON object with the following structure:
         case InputType.AUDIO_TRANSCRIBE:
             generateButtonText = 'Transcribe Audio';
             break;
+        case InputType.CHARACTER_STUDIO:
+            generateButtonText = 'Generate Character Sheet';
+            break;
         default:
             generateButtonText = 'Generate';
     }
@@ -1316,6 +1466,45 @@ The response MUST be a valid JSON object with the following structure:
               ? "Upload a PDF (up to 18 MB) to extract real content into a video script."
               : "Fill in the details for your chosen tool."}
           </p>
+          {[
+            InputType.IDEA_TO_SCRIPT,
+            InputType.PDF_TO_SCRIPT,
+            InputType.REELS_CREATOR,
+            InputType.TEXT_TO_VIDEO_GENERATOR,
+            InputType.AI_PRODUCT_AD_CREATOR,
+            InputType.VOICE_STYLE_SYNC,
+            InputType.TEXT_TO_PROMPT,
+            InputType.AI_PRESENTATION_ASSISTANT,
+            InputType.AI_BLOG_POST_WRITER,
+            InputType.TEXT_TO_SONG,
+          ].includes(selectedInputType) && (
+            <div className="mb-4">
+              <CharacterPicker
+                characters={characters}
+                selectedIds={selectedCharacterIds}
+                onChange={setSelectedCharacterIds}
+                onQuickCreateCharacter={(profile) =>
+                  setCharacters(saveCharacter(profile))
+                }
+                enableSceneAssignments={[
+                  InputType.IDEA_TO_SCRIPT,
+                  InputType.PDF_TO_SCRIPT,
+                  InputType.REELS_CREATOR,
+                  InputType.TEXT_TO_VIDEO_GENERATOR,
+                  InputType.AI_PRODUCT_AD_CREATOR,
+                ].includes(selectedInputType)}
+                sceneAssignments={sceneAssignments}
+                onSceneAssignmentsChange={setSceneAssignments}
+                autoApplyVoice={autoApplyVoice}
+                onToggleAutoApplyVoice={setAutoApplyVoice}
+                onOpenStudio={() => {
+                  resetGenerationState();
+                  setGeneratedItem(null);
+                  setSelectedInputType(InputType.CHARACTER_STUDIO);
+                }}
+              />
+            </div>
+          )}
           {renderContentProvider()}
         </div>
 
@@ -1388,6 +1577,35 @@ The response MUST be a valid JSON object with the following structure:
                 onChatError={setError}
                 onUpdateResult={handleUpdateGeneratedItem}
                 onRepurpose={handleRepurpose}
+                characters={characters}
+                defaultVoice={(() => {
+                  const primary =
+                    generatedItem.assignedCharacters?.[0] ||
+                    (selectedInputType === InputType.CHARACTER_STUDIO
+                      ? characters.find((c) => c.id === characterStudioFormData.activeCharacterId)
+                      : characters.find((c) => selectedCharacterIds.includes(c.id)));
+                  return primary?.preferredVoice;
+                })()}
+                defaultSecondaryVoice={
+                  generatedItem.assignedCharacters?.[1]?.preferredVoice ||
+                  characters.filter((c) => selectedCharacterIds.includes(c.id))[1]?.preferredVoice
+                }
+                defaultDeliveryStyle={(() => {
+                  const primary =
+                    generatedItem.assignedCharacters?.[0] ||
+                    (selectedInputType === InputType.CHARACTER_STUDIO
+                      ? characters.find((c) => c.id === characterStudioFormData.activeCharacterId)
+                      : characters.find((c) => selectedCharacterIds.includes(c.id)));
+                  return primary?.deliveryStyle;
+                })()}
+                defaultLanguageCode={(() => {
+                  const primary =
+                    generatedItem.assignedCharacters?.[0] ||
+                    (selectedInputType === InputType.CHARACTER_STUDIO
+                      ? characters.find((c) => c.id === characterStudioFormData.activeCharacterId)
+                      : characters.find((c) => selectedCharacterIds.includes(c.id)));
+                  return primary ? languageToVoiceCode(primary.defaultLanguage) : undefined;
+                })()}
               />
             </div>
           ) : (
