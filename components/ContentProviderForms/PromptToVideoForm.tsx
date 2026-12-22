@@ -1,6 +1,6 @@
 
 import React, { useCallback, useState } from 'react';
-import { TextToVideoFormData, VoiceEmotion, MusicGenre } from '../../types'; 
+import { CharacterProfile, TextToVideoFormData, VoiceEmotion, MusicGenre } from '../../types'; 
 import { 
     AI_VOICEOVER_TONES, 
     AI_CAMERA_ANGLES_SUGGESTIONS, 
@@ -11,18 +11,31 @@ import {
     ALL_CONTENT_LANGUAGES,
     AI_MUSIC_GENRES
 } from '../../constants';
-import { UploadIcon, PhotoIcon, TrashIcon, ChevronDownIcon, MicrophoneIcon, SparklesIcon, MusicalNoteIcon } from '../icons';
+import CharacterAvatar from '../CharacterAvatar';
+import { UploadIcon, PhotoIcon, TrashIcon, ChevronDownIcon, MicrophoneIcon, SparklesIcon, MusicalNoteIcon, PlusIcon } from '../icons';
 
 interface PromptToVideoFormProps {
   data: TextToVideoFormData; 
   onChange: (data: TextToVideoFormData) => void; 
   isListening: boolean;
   onToggleListening: () => void;
+  characters?: CharacterProfile[];
+  onTagCharacterSelected?: (characterId: string) => void;
 }
 
-const PromptToVideoForm: React.FC<PromptToVideoFormProps> = ({ data, onChange, isListening, onToggleListening }) => {
+const PromptToVideoForm: React.FC<PromptToVideoFormProps> = ({
+  data,
+  onChange,
+  isListening,
+  onToggleListening,
+  characters = [],
+  onTagCharacterSelected,
+}) => {
   const [dragOverImage, setDragOverImage] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [tagCharId, setTagCharId] = useState<string>('');
+  const [tagDialogueLine, setTagDialogueLine] = useState<string>('');
+  const [tagSceneNum, setTagSceneNum] = useState<number>(1);
 
   const handleChange = <K extends keyof TextToVideoFormData>( 
     key: K,
@@ -169,6 +182,90 @@ const PromptToVideoForm: React.FC<PromptToVideoFormProps> = ({ data, onChange, i
           className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
         />
       </div>
+
+      {characters.length > 0 && (
+        <div className="bg-zinc-950/70 border border-zinc-800 rounded-xl p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-indigo-300">
+              Tag Avatar to Dialogue Line
+            </span>
+            <select
+              value={tagSceneNum}
+              onChange={(e) => setTagSceneNum(Number(e.target.value))}
+              aria-label="Scene number"
+              className="bg-zinc-900 border border-zinc-700 text-[11px] text-zinc-100 rounded-md px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              {Array.from({ length: Math.max(3, data.numScenes || 5) }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  Scene {n}
+                </option>
+              ))}
+            </select>
+          </div>
+          {(() => {
+            const activeChar =
+              characters.find((c) => c.id === tagCharId) || characters[0];
+            return (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  {activeChar && <CharacterAvatar character={activeChar} size="sm" />}
+                  <select
+                    value={activeChar?.id || ''}
+                    onChange={(e) => setTagCharId(e.target.value)}
+                    aria-label="Select character avatar for dialogue line"
+                    className="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 text-xs text-white rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {characters.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} — {c.preferredVoice} ({c.defaultLanguage})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={tagDialogueLine}
+                    onChange={(e) => setTagDialogueLine(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && activeChar && tagDialogueLine.trim()) {
+                        e.preventDefault();
+                        const tagged = `Scene ${tagSceneNum} — ${activeChar.name} [${activeChar.preferredVoice}]: "${tagDialogueLine.trim()}"`;
+                        const nextDesc = [data.sceneDescriptions?.trim(), tagged]
+                          .filter(Boolean)
+                          .join('\n');
+                        handleChange('sceneDescriptions', nextDesc);
+                        onTagCharacterSelected?.(activeChar.id);
+                        setTagDialogueLine('');
+                      }
+                    }}
+                    placeholder="Type dialogue line to tag with this avatar..."
+                    className="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={!activeChar || !tagDialogueLine.trim()}
+                    onClick={() => {
+                      if (!activeChar || !tagDialogueLine.trim()) return;
+                      const tagged = `Scene ${tagSceneNum} — ${activeChar.name} [${activeChar.preferredVoice}]: "${tagDialogueLine.trim()}"`;
+                      const nextDesc = [data.sceneDescriptions?.trim(), tagged]
+                        .filter(Boolean)
+                        .join('\n');
+                      handleChange('sceneDescriptions', nextDesc);
+                      onTagCharacterSelected?.(activeChar.id);
+                      setTagDialogueLine('');
+                    }}
+                    className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 shrink-0 transition-colors"
+                  >
+                    <PlusIcon className="w-3.5 h-3.5" />
+                    <span>Tag</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
 
       {/* New AI Soundtrack Section */}
       <div className="bg-zinc-900/80 p-4 rounded-md border border-zinc-700">

@@ -1,4 +1,4 @@
-import { GenerationResult, InputType, SavedProject } from '../types';
+import { CharacterProfile, GenerationResult, InputType, SavedProject } from '../types';
 
 const STORAGE_KEY = 'vidmind_ai_studio_projects_v1';
 const MAX_PROJECTS = 40;
@@ -169,6 +169,50 @@ export const deleteProject = (id: string): SavedProject[] => {
 export const deleteProjects = (ids: string[]): SavedProject[] => {
   const idSet = new Set(ids);
   const projects = safeReadRaw().filter((p) => !idSet.has(p.id));
+  safeWriteRaw(projects);
+  return sortProjects(projects);
+};
+
+export const bindCharactersToProject = (
+  projectId: string,
+  assignedCharacters: CharacterProfile[]
+): SavedProject[] => {
+  const projects = safeReadRaw().map((p) =>
+    p.id === projectId
+      ? {
+          ...p,
+          updatedAt: Date.now(),
+          result: {
+            ...p.result,
+            assignedCharacters,
+          },
+        }
+      : p
+  );
+  safeWriteRaw(projects);
+  return sortProjects(projects);
+};
+
+export const toggleCharacterProjectBinding = (
+  projectId: string,
+  character: CharacterProfile
+): SavedProject[] => {
+  const projects = safeReadRaw().map((p) => {
+    if (p.id !== projectId) return p;
+    const current = p.result.assignedCharacters || [];
+    const exists = current.some((c) => c.id === character.id);
+    const nextAssigned = exists
+      ? current.filter((c) => c.id !== character.id)
+      : [...current, character];
+    return {
+      ...p,
+      updatedAt: Date.now(),
+      result: {
+        ...p.result,
+        assignedCharacters: nextAssigned,
+      },
+    };
+  });
   safeWriteRaw(projects);
   return sortProjects(projects);
 };

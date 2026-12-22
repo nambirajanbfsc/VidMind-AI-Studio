@@ -3,6 +3,7 @@ import {
   CharacterProfile,
   CharacterVoiceName,
   SceneCharacterAssignment,
+  SceneDialogueLine,
 } from '../types';
 import {
   CHARACTER_ACCENT_COLORS,
@@ -30,6 +31,7 @@ interface CharacterPickerProps {
   sceneAssignments?: SceneCharacterAssignment[];
   onSceneAssignmentsChange?: (scenes: SceneCharacterAssignment[]) => void;
   enableSceneAssignments?: boolean;
+  onSyncDialogueToScript?: (formattedScript: string) => void;
   autoApplyVoice?: boolean;
   onToggleAutoApplyVoice?: (next: boolean) => void;
 }
@@ -43,6 +45,7 @@ const CharacterPicker: React.FC<CharacterPickerProps> = ({
   sceneAssignments = [],
   onSceneAssignmentsChange,
   enableSceneAssignments = false,
+  onSyncDialogueToScript,
   autoApplyVoice = true,
   onToggleAutoApplyVoice,
 }) => {
@@ -180,6 +183,86 @@ const CharacterPicker: React.FC<CharacterPickerProps> = ({
       }))
     );
   };
+
+  const handleAddDialogueLine = (sceneId: string) => {
+    if (!onSceneAssignmentsChange || characters.length === 0) return;
+    onSceneAssignmentsChange(
+      sceneAssignments.map((s) => {
+        if (s.id !== sceneId) return s;
+        const defaultCharId =
+          s.characterIds[0] || selectedIds[0] || characters[0].id;
+        if (!selectedIds.includes(defaultCharId)) {
+          onChange([...selectedIds, defaultCharId]);
+        }
+        const nextLine: SceneDialogueLine = {
+          id: `dl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          characterId: defaultCharId,
+          text: '',
+        };
+        return {
+          ...s,
+          dialogueLines: [...(s.dialogueLines || []), nextLine],
+        };
+      })
+    );
+  };
+
+  const handleUpdateDialogueLine = (
+    sceneId: string,
+    lineId: string,
+    patch: Partial<SceneDialogueLine>
+  ) => {
+    if (!onSceneAssignmentsChange) return;
+    if (patch.characterId && !selectedIds.includes(patch.characterId)) {
+      onChange([...selectedIds, patch.characterId]);
+    }
+    onSceneAssignmentsChange(
+      sceneAssignments.map((s) => {
+        if (s.id !== sceneId) return s;
+        return {
+          ...s,
+          dialogueLines: (s.dialogueLines || []).map((dl) =>
+            dl.id === lineId ? { ...dl, ...patch } : dl
+          ),
+        };
+      })
+    );
+  };
+
+  const handleRemoveDialogueLine = (sceneId: string, lineId: string) => {
+    if (!onSceneAssignmentsChange) return;
+    onSceneAssignmentsChange(
+      sceneAssignments.map((s) => {
+        if (s.id !== sceneId) return s;
+        return {
+          ...s,
+          dialogueLines: (s.dialogueLines || []).filter((dl) => dl.id !== lineId),
+        };
+      })
+    );
+  };
+
+  const buildTaggedScriptText = (): string => {
+    const byId = new Map<string, CharacterProfile>(characters.map((c) => [c.id, c]));
+    return sceneAssignments
+      .filter((s) => (s.dialogueLines || []).some((l) => l.text.trim()))
+      .map((s) => {
+        const lines = (s.dialogueLines || [])
+          .filter((l) => l.text.trim())
+          .map((l) => {
+            const char = byId.get(l.characterId);
+            return `${char ? `${char.name}` : 'Narrator'}: ${l.text.trim()}`;
+          })
+          .join('\n');
+        return `[Scene ${s.sceneNumber}: ${s.sceneLabel}]\n${lines}`;
+      })
+      .join('\n\n');
+  };
+
+  const totalTaggedLines = sceneAssignments.reduce(
+    (sum, s) => sum + (s.dialogueLines || []).filter((l) => l.text.trim()).length,
+    0
+  );
 
   const sceneCastPool = selectedCharacters.length > 0 ? selectedCharacters : characters;
   const assignedSceneCount = sceneAssignments.filter((s) => s.characterIds.length > 0).length;
@@ -477,9 +560,84 @@ const CharacterPicker: React.FC<CharacterPickerProps> = ({
                           );
                         })}
                       </div>
+
+                      {/* Dialogue Lines with Character Dropdown */}
+                      <div className="space-y-1.5 pt-1 border-t border-zinc-800/80">
+                        {(scene.dialogueLines || []).map((dl) => {
+                          const speaker =
+                            characters.find((c) => c.id === dl.characterId) ||
+                            characters[0];
+                          return (
+                            <div
+                              key={dl.id}
+                              className="flex flex-col gap-1 bg-zinc-900/80 border border-zinc-800 rounded-md p-1.5"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                {speaker && <CharacterAvatar character={speaker} size="xs" />}
+                                <select
+                                  value={dl.characterId}
+                                  onChange={(e) =>
+                                    handleUpdateDialogueLine(scene.id, dl.id, {
+                                      characterId: e.target.value,
+                                    })
+                                  }
+                                  aria-label={`Select character for dialogue line in Scene ${scene.sceneNumber}`}
+                                  className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-zinc-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                >
+                                  {characters.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.name} ({c.preferredVoice})
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveDialogueLine(scene.id, dl.id)}
+                                  className="text-zinc-500 hover:text-rose-400 p-0.5 shrink-0"
+                                  aria-label="Remove dialogue line"
+                                >
+                                  <XMarkIcon className="w-3 h-3" />
+                                </button>
+                              </div>
+                              <input
+                                type="text"
+                                value={dl.text}
+                                onChange={(e) =>
+                                  handleUpdateDialogueLine(scene.id, dl.id, {
+                                    text: e.target.value,
+                                  })
+                                }
+                                placeholder="Dialogue line spoken by this avatar..."
+                                className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+                              />
+                            </div>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => handleAddDialogueLine(scene.id)}
+                          className="text-[10px] text-indigo-300 hover:text-indigo-200 inline-flex items-center gap-0.5 pt-0.5"
+                        >
+                          <PlusIcon className="w-3 h-3" />
+                          <span>Tag Dialogue Line</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
+              )}
+
+              {onSyncDialogueToScript && totalTaggedLines > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const formatted = buildTaggedScriptText();
+                    if (formatted) onSyncDialogueToScript(formatted);
+                  }}
+                  className="w-full bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/50 text-indigo-200 text-[11px] font-medium py-1.5 rounded-md transition-colors"
+                >
+                  Insert {totalTaggedLines} Tagged Line{totalTaggedLines === 1 ? '' : 's'} into Script
+                </button>
               )}
             </div>
           )}

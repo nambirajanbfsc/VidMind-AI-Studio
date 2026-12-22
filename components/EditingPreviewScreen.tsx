@@ -1246,6 +1246,53 @@ ${source}`,
                             );
                           })}
                         </div>
+                        {scene.dialogueLines && scene.dialogueLines.length > 0 && (
+                          <div className="space-y-1 pt-1.5 border-t border-zinc-800/80">
+                            {scene.dialogueLines.map((dl) => {
+                              const speaker =
+                                characters.find((c) => c.id === dl.characterId) ||
+                                castPool.find((c) => c.id === dl.characterId);
+                              return (
+                                <div
+                                  key={dl.id}
+                                  className="flex items-center gap-1.5 text-[10px] text-zinc-300 bg-zinc-900/70 rounded px-1.5 py-1"
+                                >
+                                  {speaker && <CharacterAvatar character={speaker} size="xs" />}
+                                  <select
+                                    value={dl.characterId}
+                                    disabled={!onUpdateResult}
+                                    onChange={(e) => {
+                                      if (!onUpdateResult || !item.sceneAssignments) return;
+                                      const nextScenes = item.sceneAssignments.map((s) =>
+                                        s.id !== scene.id
+                                          ? s
+                                          : {
+                                              ...s,
+                                              dialogueLines: (s.dialogueLines || []).map((line) =>
+                                                line.id === dl.id
+                                                  ? { ...line, characterId: e.target.value }
+                                                  : line
+                                              ),
+                                            }
+                                      );
+                                      onUpdateResult({ ...item, sceneAssignments: nextScenes });
+                                      showToast('Dialogue speaker updated.');
+                                    }}
+                                    aria-label="Dialogue line character"
+                                    className="bg-zinc-950 border border-zinc-700 rounded px-1 py-0.5 text-[10px] text-indigo-300 shrink-0 focus:outline-none"
+                                  >
+                                    {(characters.length > 0 ? characters : castPool).map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {c.name.split(' ')[0]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <span className="truncate text-zinc-200">{dl.text}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

@@ -330,7 +330,11 @@ const CreationWorkflow: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const state = location.state as { savedProject?: SavedProject; initialTool?: InputType } | null;
+    const state = location.state as {
+      savedProject?: SavedProject;
+      initialTool?: InputType;
+      initialCharacterId?: string;
+    } | null;
     if (state?.savedProject) {
       const proj = state.savedProject;
       setSelectedInputType(proj.inputType);
@@ -349,6 +353,10 @@ const CreationWorkflow: React.FC = () => {
       setSelectedInputType(state.initialTool);
       setGeneratedItem(null);
       setCurrentProjectId(undefined);
+      if (state.initialCharacterId) {
+        setSelectedCharacterIds([state.initialCharacterId]);
+        setSceneAssignments(createDefaultSceneAssignments(3, [state.initialCharacterId]));
+      }
       resetGenerationState();
     }
   }, [location.state, resetGenerationState]);
@@ -521,7 +529,9 @@ const CreationWorkflow: React.FC = () => {
     let avengerInternalPrompt: string | null = null;
     let mainPromptForVideoGenerator: string | null = null; 
     const selectedCharacters = characters.filter((c) => selectedCharacterIds.includes(c.id));
-    const activeSceneAssignments = sceneAssignments.filter((s) => s.characterIds.length > 0);
+    const activeSceneAssignments = sceneAssignments.filter(
+      (s) => s.characterIds.length > 0 || (s.dialogueLines && s.dialogueLines.some((l) => l.text.trim()))
+    );
     const characterContextBlock = buildCharacterPromptBlock(
       selectedCharacters,
       activeSceneAssignments
@@ -1228,6 +1238,12 @@ The response MUST be a valid JSON object with the following structure:
                   onChange={setTextToVideoFormData} 
                   isListening={isListening}
                   onToggleListening={toggleListening}
+                  characters={characters}
+                  onTagCharacterSelected={(charId) => {
+                    setSelectedCharacterIds((prev) =>
+                      prev.includes(charId) ? prev : [...prev, charId]
+                    );
+                  }}
                 />;
       case InputType.PIXEL_ART_GENERATOR: 
         return <PixelArtGeneratorForm data={pixelArtGeneratorFormData} onChange={setPixelArtGeneratorFormData} />;
@@ -1495,6 +1511,33 @@ The response MUST be a valid JSON object with the following structure:
                 ].includes(selectedInputType)}
                 sceneAssignments={sceneAssignments}
                 onSceneAssignmentsChange={setSceneAssignments}
+                onSyncDialogueToScript={(formatted) => {
+                  if (selectedInputType === InputType.REELS_CREATOR) {
+                    setReelsCreatorFormData((prev) => ({
+                      ...prev,
+                      script: [prev.script.trim(), formatted].filter(Boolean).join('\n\n'),
+                    }));
+                  } else if (selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR) {
+                    setTextToVideoFormData((prev) => ({
+                      ...prev,
+                      sceneDescriptions: [prev.sceneDescriptions?.trim(), formatted]
+                        .filter(Boolean)
+                        .join('\n\n'),
+                    }));
+                  } else if (selectedInputType === InputType.IDEA_TO_SCRIPT) {
+                    setIdeaFormData((prev) => ({
+                      ...prev,
+                      idea: [prev.idea.trim(), formatted].filter(Boolean).join('\n\n'),
+                    }));
+                  } else if (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR) {
+                    setAiProductAdFormData((prev) => ({
+                      ...prev,
+                      keyFeaturesBenefits: [prev.keyFeaturesBenefits.trim(), formatted]
+                        .filter(Boolean)
+                        .join('\n\n'),
+                    }));
+                  }
+                }}
                 autoApplyVoice={autoApplyVoice}
                 onToggleAutoApplyVoice={setAutoApplyVoice}
                 onOpenStudio={() => {

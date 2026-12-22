@@ -362,7 +362,9 @@ export const buildCharacterPromptBlock = (
     .join('\n\n');
 
   let sceneBlock = '';
-  const populatedScenes = (sceneAssignments || []).filter((s) => s.characterIds.length > 0);
+  const populatedScenes = (sceneAssignments || []).filter(
+    (s) => s.characterIds.length > 0 || (s.dialogueLines && s.dialogueLines.some((l) => l.text.trim()))
+  );
   if (populatedScenes.length > 0) {
     const byId = new Map(characters.map((c) => [c.id, c]));
     const lines = populatedScenes.map((s) => {
@@ -371,9 +373,19 @@ export const buildCharacterPromptBlock = (
         .filter((c): c is CharacterProfile => Boolean(c))
         .map((c) => `${c.name} [${c.preferredVoice} voice]`)
         .join(', ');
-      return `- Scene ${s.sceneNumber} (${s.sceneLabel}): ${assignedNames || 'Unassigned'}${s.note?.trim() ? ` — Direction: ${s.note.trim()}` : ''}`;
+      const dialogueBlock = (s.dialogueLines || [])
+        .filter((dl) => dl.text.trim())
+        .map((dl) => {
+          const speaker = byId.get(dl.characterId);
+          const speakerLabel = speaker
+            ? `${speaker.name} (${speaker.preferredVoice} voice)`
+            : 'Narrator';
+          return `    * ${speakerLabel}: "${dl.text.trim()}"`;
+        })
+        .join('\n');
+      return `- Scene ${s.sceneNumber} (${s.sceneLabel}): ${assignedNames || 'Unassigned'}${s.note?.trim() ? ` — Direction: ${s.note.trim()}` : ''}${dialogueBlock ? `\n  Tagged Dialogue Lines:\n${dialogueBlock}` : ''}`;
     });
-    sceneBlock = `\n\nSCENE-BY-SCENE AVATAR & CAST ASSIGNMENT (keep each character's look, wardrobe, and voice strictly consistent in their assigned scenes):\n${lines.join('\n')}`;
+    sceneBlock = `\n\nSCENE-BY-SCENE AVATAR & DIALOGUE ASSIGNMENT (keep each character's look, wardrobe, and voice strictly consistent in their assigned scenes and dialogue lines):\n${lines.join('\n')}`;
   }
 
   return `\n\nCAST / CHARACTERS TO FEATURE (stay visually and vocally consistent throughout):\n${descriptions}${sceneBlock}`;

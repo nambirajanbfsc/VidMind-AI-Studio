@@ -398,12 +398,19 @@ export interface GenerationResult {
   sceneAssignments?: SceneCharacterAssignment[]; // Scene-by-scene avatar & voice mapping
 }
 
+export interface SceneDialogueLine {
+  id: string;
+  characterId: string;
+  text: string;
+}
+
 export interface SceneCharacterAssignment {
   id: string;
   sceneNumber: number;
   sceneLabel: string;
   characterIds: string[];
   note?: string;
+  dialogueLines?: SceneDialogueLine[];
 }
 
 export interface AudioTranscribeFormData {

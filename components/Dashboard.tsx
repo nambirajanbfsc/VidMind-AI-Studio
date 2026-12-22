@@ -15,8 +15,9 @@ import {
   UploadIcon,
   StarIcon,
   Square2StackIcon,
+  UsersIcon,
 } from './icons';
-import { InputType, SavedProject } from '../types';
+import { CharacterProfile, InputType, SavedProject } from '../types';
 import { TOOL_CATEGORIES } from '../constants';
 import {
   deleteProject,
@@ -27,8 +28,19 @@ import {
   getSavedProjects,
   importProjectsFromJson,
   renameProject,
+  toggleCharacterProjectBinding,
   togglePinProject,
 } from '../services/projectStorage';
+import {
+  deleteCharacter,
+  duplicateCharacter,
+  getCharacters,
+  importCharactersFromJson,
+  resetCharactersToDefaults,
+  saveCharacter,
+} from '../services/characterStorage';
+import CharacterAvatar from './CharacterAvatar';
+import CharacterManagerModal from './CharacterManagerModal';
 
 type SortMode = 'newest' | 'oldest' | 'title';
 
@@ -44,6 +56,11 @@ const FILTER_TABS = [
 const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const [projects, setProjects] = useState<SavedProject[]>([]);
+  const [characters, setCharacters] = useState<CharacterProfile[]>(() => getCharacters());
+  const [dashboardView, setDashboardView] = useState<'projects' | 'characters'>('projects');
+  const [showCharManager, setShowCharManager] = useState(false);
+  const [managerCharId, setManagerCharId] = useState<string | null>(null);
+  const [managerFocusProjectId, setManagerFocusProjectId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<string>('all');
   const [sortMode, setSortMode] = useState<SortMode>('newest');
@@ -57,7 +74,14 @@ const Dashboard: React.FC = () => {
 
   useEffect(() => {
     setProjects(getSavedProjects());
+    setCharacters(getCharacters());
   }, []);
+
+  const openCharacterManager = (charId?: string | null, focusProjectId?: string | null) => {
+    setManagerCharId(charId ?? characters[0]?.id ?? null);
+    setManagerFocusProjectId(focusProjectId ?? null);
+    setShowCharManager(true);
+  };
 
   const showBackupNotice = (type: 'ok' | 'err', text: string) => {
     setBackupNotice({ type, text });
@@ -219,14 +243,11 @@ const Dashboard: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() =>
-                navigate('/create', {
-                  state: { savedProject: undefined, initialTool: InputType.CHARACTER_STUDIO },
-                })
-              }
-              className="inline-flex items-center justify-center px-4 py-3 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-sm font-medium rounded-xl transition-colors"
+              onClick={() => openCharacterManager(characters[0]?.id || null, null)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-sm font-medium rounded-xl transition-colors"
             >
-              Character Picker
+              <UsersIcon className="w-4 h-4 text-indigo-400" />
+              <span>Character Manager</span>
             </button>
             <Link
               to="/create"
@@ -264,14 +285,34 @@ const Dashboard: React.FC = () => {
 
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <h2 className="text-xl font-semibold text-white">
-            Saved Projects{' '}
-            {projects.length > 0 && (
-              <span className="text-zinc-500 font-normal text-base">
-                ({projects.length})
-              </span>
-            )}
-          </h2>
+          <div className="flex items-center gap-3">
+            <div className="inline-flex bg-zinc-900 border border-zinc-800 rounded-xl p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setDashboardView('projects')}
+                className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                  dashboardView === 'projects'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Saved Projects ({projects.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDashboardView('characters')}
+                className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors inline-flex items-center gap-1.5 ${
+                  dashboardView === 'characters'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <UsersIcon className="w-3.5 h-3.5" />
+                <span>Characters &amp; Avatars ({characters.length})</span>
+              </button>
+            </div>
+          </div>
+          {dashboardView === 'projects' ? (
           <div className="flex flex-wrap items-center gap-2">
             {projects.length > 0 && (
               <>
@@ -320,9 +361,87 @@ const Dashboard: React.FC = () => {
               </button>
             )}
           </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openCharacterManager(null, null)}
+              className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-lg inline-flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <UsersIcon className="w-4 h-4" />
+              <span>Open Character Manager</span>
+            </button>
+          )}
         </div>
 
-        {projects.length > 0 && (
+        {dashboardView === 'characters' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {characters.map((char) => {
+              const boundCount = projects.filter((p) =>
+                (p.result.assignedCharacters || []).some((ac) => ac.id === char.id)
+              ).length;
+              return (
+                <div
+                  key={char.id}
+                  className="bg-zinc-900 border border-zinc-800 hover:border-indigo-500/60 rounded-xl p-4 flex flex-col justify-between gap-4 transition-colors"
+                >
+                  <div className="flex items-start gap-3">
+                    <CharacterAvatar character={char} size="lg" />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold text-white truncate">
+                          {char.name}
+                        </h3>
+                        {char.isCustom && (
+                          <span className="text-[10px] text-indigo-300 bg-indigo-950/60 border border-indigo-800/70 px-1.5 py-0.5 rounded shrink-0">
+                            Custom
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-400 truncate">{char.role}</p>
+                      <p className="text-[11px] text-zinc-500 truncate">
+                        Voice: {char.preferredVoice} · {char.defaultLanguage}
+                      </p>
+                      <p className="text-[11px] text-emerald-400/90 pt-0.5">
+                        Bound to {boundCount} project{boundCount === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                  </div>
+                  {char.catchphrase && (
+                    <p className="text-xs text-indigo-300/90 italic line-clamp-2 bg-zinc-950/70 border border-zinc-800/80 rounded-lg px-3 py-2">
+                      &ldquo;{char.catchphrase}&rdquo;
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={() => openCharacterManager(char.id, null)}
+                      className="text-xs bg-zinc-800 hover:bg-indigo-600 text-white font-medium px-3 py-1.5 rounded-lg transition-colors"
+                    >
+                      Edit Avatar &amp; Voice
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate('/create', {
+                          state: {
+                            savedProject: undefined,
+                            initialTool: InputType.IDEA_TO_SCRIPT,
+                            initialCharacterId: char.id,
+                          },
+                        })
+                      }
+                      className="text-xs bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 px-3 py-1.5 rounded-lg transition-colors"
+                    >
+                      New Script
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {dashboardView === 'projects' && projects.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {FILTER_TABS.map((tab) => {
@@ -405,7 +524,7 @@ const Dashboard: React.FC = () => {
           </div>
         )}
 
-        {filteredProjects.length > 0 ? (
+        {dashboardView === 'projects' && (filteredProjects.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {filteredProjects.map((project) => {
               const isSelected = selectedIds.includes(project.id);
@@ -484,16 +603,40 @@ const Dashboard: React.FC = () => {
                         {project.snippet}
                       </p>
                     )}
+
+                    {project.result.assignedCharacters && project.result.assignedCharacters.length > 0 && (
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <div className="flex -space-x-1.5">
+                          {project.result.assignedCharacters.slice(0, 4).map((c) => {
+                            const live = characters.find((x) => x.id === c.id) || c;
+                            return <CharacterAvatar key={c.id} character={live} size="xs" />;
+                          })}
+                        </div>
+                        <span className="text-[11px] text-zinc-400 truncate">
+                          {project.result.assignedCharacters.map((c) => c.name.split(' ')[0]).join(', ')}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-3 border-t border-zinc-800">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenProject(project)}
-                      className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-white transition-colors"
-                    >
-                      Open in Studio
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenProject(project)}
+                        className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-white transition-colors"
+                      >
+                        Open in Studio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openCharacterManager(characters[0]?.id || null, project.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-200 transition-colors"
+                        title="Bind characters and avatars to this project"
+                      >
+                        Bind Cast
+                      </button>
+                    </div>
 
                     {confirmDeleteId === project.id ? (
                       <div className="flex items-center gap-1.5">
@@ -587,8 +730,46 @@ const Dashboard: React.FC = () => {
               </Link>
             )}
           </div>
-        )}
+        ))}
       </section>
+
+      <CharacterManagerModal
+        isOpen={showCharManager}
+        onClose={() => {
+          setShowCharManager(false);
+          setManagerFocusProjectId(null);
+        }}
+        characters={characters}
+        projects={projects}
+        initialCharacterId={managerCharId}
+        focusProjectId={managerFocusProjectId}
+        onSaveCharacter={(profile) => setCharacters(saveCharacter(profile))}
+        onDuplicateCharacter={(id) => {
+          const res = duplicateCharacter(id);
+          setCharacters(res.list);
+          return res.created;
+        }}
+        onDeleteCharacter={(id) => setCharacters(deleteCharacter(id))}
+        onImportCharacters={(jsonText) => {
+          const res = importCharactersFromJson(jsonText);
+          setCharacters(res.characters);
+          return res.imported;
+        }}
+        onResetCharacters={() => setCharacters(resetCharactersToDefaults())}
+        onToggleProjectBinding={(projectId, character) => {
+          setProjects(toggleCharacterProjectBinding(projectId, character));
+        }}
+        onOpenProject={handleOpenProject}
+        onUseInTool={(charId, tool) =>
+          navigate('/create', {
+            state: {
+              savedProject: undefined,
+              initialTool: tool,
+              initialCharacterId: charId,
+            },
+          })
+        }
+      />
     </div>
   );
 };
