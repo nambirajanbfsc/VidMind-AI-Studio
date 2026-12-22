@@ -31,19 +31,19 @@ const SongStyleDefiner: React.FC<SongStyleDefinerProps> = ({ settings, onChange 
     disabled?: boolean;
   }> = ({ label, value, options, onChange: onSelectChange, disabled}) => (
     <div>
-      <label className="block text-sm font-medium text-gray-200 mb-1">{label}</label>
+      <label className="block text-sm font-medium text-zinc-200 mb-1">{label}</label>
       <div className="relative">
         <select
           value={value}
           onChange={(e) => onSelectChange(e.target.value)}
           disabled={disabled}
-          className="w-full bg-violet-700 border border-violet-600 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-pink-500 appearance-none disabled:opacity-50"
+          className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none disabled:opacity-50"
         >
           {options.map((opt) => (
             <option key={opt} value={opt}>{opt}</option>
           ))}
         </select>
-        <ChevronDownIcon className="w-5 h-5 text-gray-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
+        <ChevronDownIcon className="w-5 h-5 text-zinc-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
       </div>
     </div>
   );
@@ -81,7 +81,7 @@ const SongStyleDefiner: React.FC<SongStyleDefinerProps> = ({ settings, onChange 
           disabled={settings.voiceGender === VoiceGender.NONE}
         />
       </div>
-      <hr className="border-violet-600" />
+      <hr className="border-zinc-700" />
        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <SelectField 
           label="Music Genre"
@@ -98,7 +98,7 @@ const SongStyleDefiner: React.FC<SongStyleDefinerProps> = ({ settings, onChange 
       </div>
 
       <div>
-        <label htmlFor="tempoBPM" className="block text-sm font-medium text-gray-200 mb-1">Tempo (BPM): {settings.tempoBPM}</label>
+        <label htmlFor="tempoBPM" className="block text-sm font-medium text-zinc-200 mb-1">Tempo (BPM): {settings.tempoBPM}</label>
         <input
           id="tempoBPM"
           type="range"
@@ -106,11 +106,11 @@ const SongStyleDefiner: React.FC<SongStyleDefinerProps> = ({ settings, onChange 
           max={MAX_TEMPO_BPM}
           value={settings.tempoBPM}
           onChange={(e) => handleChange('tempoBPM', parseInt(e.target.value, 10))}
-          className="w-full h-2 bg-violet-600 rounded-lg appearance-none cursor-pointer accent-pink-500"
+          className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-indigo-500"
         />
       </div>
       
-      <hr className="border-violet-600" />
+      <hr className="border-zinc-700" />
       <SelectField 
           label="Song Structure"
           value={settings.songStructure}
@@ -119,14 +119,14 @@ const SongStyleDefiner: React.FC<SongStyleDefinerProps> = ({ settings, onChange 
         />
       {settings.songStructure === SongStructure.CUSTOM && (
         <div>
-            <label htmlFor="customStructure" className="block text-sm font-medium text-gray-200 mb-1">Custom Structure Details</label>
+            <label htmlFor="customStructure" className="block text-sm font-medium text-zinc-200 mb-1">Custom Structure Details</label>
             <textarea
             id="customStructure"
             rows={2}
             value={settings.customStructureDetails || ''}
             onChange={(e) => handleChange('customStructureDetails', e.target.value)}
             placeholder="e.g., Intro - Verse 1 - Pre-Chorus - Chorus - Guitar Solo - Chorus - Outro"
-            className="w-full bg-violet-700 border border-violet-600 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-pink-500"
+            className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
             />
         </div>
       )}
@@ -138,9 +138,9 @@ const SongStyleDefiner: React.FC<SongStyleDefinerProps> = ({ settings, onChange 
             type="checkbox"
             checked={settings.introFade}
             onChange={(e) => handleChange('introFade', e.target.checked)}
-            className="h-4 w-4 text-pink-600 border-violet-500 rounded bg-violet-700 focus:ring-pink-500 focus:ring-offset-violet-800"
+            className="h-4 w-4 text-indigo-500 border-zinc-700 rounded bg-zinc-950 focus:ring-indigo-500 focus:ring-offset-zinc-900"
             />
-            <label htmlFor="introFade" className="ml-2 text-sm text-gray-300">
+            <label htmlFor="introFade" className="ml-2 text-sm text-zinc-300">
             Intro Fade-in
             </label>
         </div>
@@ -150,9 +150,9 @@ const SongStyleDefiner: React.FC<SongStyleDefinerProps> = ({ settings, onChange 
             type="checkbox"
             checked={settings.outroFade}
             onChange={(e) => handleChange('outroFade', e.target.checked)}
-            className="h-4 w-4 text-pink-600 border-violet-500 rounded bg-violet-700 focus:ring-pink-500 focus:ring-offset-violet-800"
+            className="h-4 w-4 text-indigo-500 border-zinc-700 rounded bg-zinc-950 focus:ring-indigo-500 focus:ring-offset-zinc-900"
             />
-            <label htmlFor="outroFade" className="ml-2 text-sm text-gray-300">
+            <label htmlFor="outroFade" className="ml-2 text-sm text-zinc-300">
             Outro Fade-out
             </label>
         </div>

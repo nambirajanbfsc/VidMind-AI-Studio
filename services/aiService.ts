@@ -74,6 +74,8 @@ export const generateVoiceoverAudio = async (
   text: string,
   options?: {
     voice?: "Puck" | "Charon" | "Kore" | "Fenrir" | "Zephyr";
+    secondaryVoice?: "Puck" | "Charon" | "Kore" | "Fenrir" | "Zephyr";
+    mode?: "single" | "dialogue";
     style?: string;
     language?: string;
   }
@@ -84,6 +86,8 @@ export const generateVoiceoverAudio = async (
     body: JSON.stringify({
       text,
       voice: options?.voice || "Kore",
+      secondaryVoice: options?.secondaryVoice || "Puck",
+      mode: options?.mode || "single",
       style: options?.style,
       language: options?.language || "en-US",
     }),

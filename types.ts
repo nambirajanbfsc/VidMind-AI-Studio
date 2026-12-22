@@ -19,7 +19,8 @@ export enum InputType {
   AI_BLOG_POST_WRITER = "AI Blog Post Writer",
   TEXT_TO_VIDEO_GENERATOR = "Text to Video Generator", 
   PIXEL_ART_GENERATOR = "Pixel Art Generator",
-  SOCIAL_MEDIA_TEMPLATE_GENERATOR = "Social Media Template Generator", // New InputType
+  SOCIAL_MEDIA_TEMPLATE_GENERATOR = "Social Media Template Generator",
+  AUDIO_TRANSCRIBE = "Audio Transcribe",
 }
 
 export enum VideoRatio {
@@ -392,6 +393,23 @@ export interface GenerationResult {
   videoRatio?: VideoRatio | string; // For product ad video / prompt to video
   videoSettingsUsed?: VideoSettingsData; // For Text-to-Video Generator
   groundingChunks?: GroundingChunk[]; // For results using Google Search grounding
+}
+
+export interface AudioTranscribeFormData {
+  audioFile: File | null;
+  recordedAudioBase64?: string | null;
+  recordedAudioLabel?: string;
+  instructions?: string;
+}
+
+export interface SavedProject {
+  id: string;
+  title: string;
+  inputType: InputType;
+  snippet: string;
+  createdAt: number;
+  updatedAt: number;
+  result: GenerationResult;
 }
 
 // For SpeechRecognition API

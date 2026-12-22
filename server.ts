@@ -200,54 +200,146 @@ app.post('/api/gemini/text', async (req, res) => {
   }
 });
 
-// Real speech / voiceover synthesis via gemini-3.8-flash-lite-tts (returns WAV).
+const FREE_MULTI_SPEAKER_TTS_MODEL = 'gemini-3.8-flash-tts';
+
+// Real speech / voiceover synthesis (single-speaker via gemini-3.8-flash-lite-tts,
+// multi-speaker dialogue via gemini-3.8-flash-tts; returns WAV).
 app.post('/api/gemini/tts', async (req, res) => {
   if (!ensureApiKey(res)) return;
 
   try {
-    const { text, voice = 'Kore', style, language = 'en-US' } = req.body ?? {};
+    const {
+      text,
+      voice = 'Kore',
+      secondaryVoice = 'Puck',
+      mode = 'single',
+      style,
+      language = 'en-US',
+    } = req.body ?? {};
 
     if (!text || typeof text !== 'string' || !text.trim()) {
       res.status(400).json({ error: 'text is required for speech synthesis.' });
       return;
     }
 
-    const trimmedText = text.trim().slice(0, 4000);
+    const trimmedText = text.trim().slice(0, 4500);
     const allowedVoices = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr'];
     const safeVoice = allowedVoices.includes(voice) ? voice : 'Kore';
+    const safeSecondaryVoice = allowedVoices.includes(secondaryVoice) ? secondaryVoice : 'Puck';
+    const safeLanguage = typeof language === 'string' && language.trim() ? language.trim() : 'en-US';
+    const safeStyle = typeof style === 'string' && style.trim() ? style.trim().slice(0, 160) : undefined;
 
-    const inputBlock: any = {
-      type: 'text',
-      text: trimmedText,
-    };
-    if (style && typeof style === 'string' && style.trim()) {
-      inputBlock.annotations = [
-        {
-          type: 'speech_metadata',
-          style: style.trim().slice(0, 160),
-        },
-      ];
+    let interaction: any;
+    let modelUsed = FREE_TTS_MODEL;
+
+    if (mode === 'dialogue') {
+      // Parse "Speaker: line" dialogue format into up to 2 speakers for gemini-3.8-flash-tts.
+      const lines = trimmedText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const speakerRegex = /^([A-Za-z][A-Za-z0-9 _-]{0,24}):\s*(.+)$/;
+      const detectedSpeakers: string[] = [];
+      const inputBlocks: any[] = [];
+
+      for (const line of lines) {
+        const match = line.match(speakerRegex);
+        if (match) {
+          const speakerName = match[1].trim();
+          const spoken = match[2].trim();
+          if (!detectedSpeakers.includes(speakerName)) {
+            if (detectedSpeakers.length < 2) {
+              detectedSpeakers.push(speakerName);
+            }
+          }
+          const assignedSpeaker =
+            detectedSpeakers.includes(speakerName)
+              ? speakerName
+              : detectedSpeakers[detectedSpeakers.length - 1] || 'Host';
+          inputBlocks.push({
+            type: 'text',
+            text: `${assignedSpeaker}: ${spoken}`,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                speaker: assignedSpeaker,
+                ...(safeStyle ? { style: safeStyle } : {}),
+              },
+            ],
+          });
+        } else {
+          const fallbackSpeaker = detectedSpeakers[0] || 'Host';
+          if (!detectedSpeakers.includes(fallbackSpeaker)) {
+            detectedSpeakers.push(fallbackSpeaker);
+          }
+          inputBlocks.push({
+            type: 'text',
+            text: `${fallbackSpeaker}: ${line}`,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                speaker: fallbackSpeaker,
+                ...(safeStyle ? { style: safeStyle } : {}),
+              },
+            ],
+          });
+        }
+      }
+
+      if (detectedSpeakers.length >= 2 && inputBlocks.length > 0) {
+        modelUsed = FREE_MULTI_SPEAKER_TTS_MODEL;
+        interaction = await audioAi.interactions.create({
+          model: FREE_MULTI_SPEAKER_TTS_MODEL,
+          input: inputBlocks.slice(0, 40),
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: {
+              speakers: [
+                { speaker: detectedSpeakers[0], voice: safeVoice },
+                { speaker: detectedSpeakers[1], voice: safeSecondaryVoice },
+              ],
+            },
+          },
+          store: false,
+        });
+      }
     }
 
-    const interaction = await audioAi.interactions.create({
-      model: FREE_TTS_MODEL,
-      input: [inputBlock],
-      response_format: { type: 'audio' },
-      generation_config: {
-        speech_config: [
+    if (!interaction) {
+      const inputBlock: any = {
+        type: 'text',
+        text: trimmedText,
+      };
+      if (safeStyle) {
+        inputBlock.annotations = [
           {
-            language: typeof language === 'string' && language.trim() ? language.trim() : 'en-US',
-            voice: safeVoice,
+            type: 'speech_metadata',
+            style: safeStyle,
           },
-        ],
-      },
-      store: false,
-    });
+        ];
+      }
+
+      interaction = await audioAi.interactions.create({
+        model: FREE_TTS_MODEL,
+        input: [inputBlock],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: safeLanguage,
+              voice: safeVoice,
+            },
+          ],
+        },
+        store: false,
+      });
+    }
 
     const audio = interaction.output_audio;
     if (!audio?.data) {
       res.status(502).json({
-        error: `No audio returned from ${FREE_TTS_MODEL}.`,
+        error: `No audio returned from ${modelUsed}.`,
       });
       return;
     }
@@ -255,12 +347,12 @@ app.post('/api/gemini/tts', async (req, res) => {
     const wavBuffer = Buffer.from(audio.data, 'base64');
     res.setHeader('Content-Type', audio.mime_type || 'audio/wav');
     res.setHeader('Content-Length', wavBuffer.length.toString());
-    res.setHeader('X-Model-Used', FREE_TTS_MODEL);
+    res.setHeader('X-Model-Used', modelUsed);
     res.send(wavBuffer);
   } catch (err) {
     console.error('Error in /api/gemini/tts:', err);
     res.status(getErrorStatus(err)).json({
-      error: formatServerError(err, `synthesizing voiceover with ${FREE_TTS_MODEL}`),
+      error: formatServerError(err, 'synthesizing voiceover audio'),
     });
   }
 });

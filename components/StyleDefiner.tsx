@@ -16,12 +16,12 @@ const StyleDefiner: React.FC<StyleDefinerProps> = ({ settings, onChange }) => {
 
   const SelectField: React.FC<{label: string; value: string; options: readonly string[] | Array<{id: string; label: string}>; onChange: (value: string) => void;}> = ({ label, value, options, onChange: onSelectChange}) => (
     <div className="mb-4">
-      <label className="block text-sm font-medium text-gray-200 mb-1">{label}</label>
+      <label className="block text-sm font-medium text-zinc-200 mb-1">{label}</label>
       <div className="relative">
         <select
           value={value}
           onChange={(e) => onSelectChange(e.target.value)}
-          className="w-full bg-violet-700 border border-violet-600 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-pink-500 appearance-none"
+          className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none"
         >
           {options.map((opt) => {
             const val = typeof opt === 'string' ? opt : opt.id;
@@ -29,7 +29,7 @@ const StyleDefiner: React.FC<StyleDefinerProps> = ({ settings, onChange }) => {
             return <option key={val} value={val}>{displayLabel}</option>;
           })}
         </select>
-        <ChevronDownIcon className="w-5 h-5 text-gray-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
+        <ChevronDownIcon className="w-5 h-5 text-zinc-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
       </div>
     </div>
   );
@@ -52,22 +52,22 @@ const StyleDefiner: React.FC<StyleDefinerProps> = ({ settings, onChange }) => {
       
       <div className="mb-4">
         <div className="flex items-center justify-between mb-1">
-            <label className="block text-sm font-medium text-gray-200">Voiceover</label>
+            <label className="block text-sm font-medium text-zinc-200">Voiceover</label>
             <div className="flex items-center">
                 <input
                 id="noVoiceover"
                 type="checkbox"
                 checked={settings.noVoiceover}
                 onChange={(e) => handleChange('noVoiceover', e.target.checked)}
-                className="h-4 w-4 text-pink-600 border-violet-500 rounded bg-violet-700 focus:ring-pink-500 focus:ring-offset-violet-800"
+                className="h-4 w-4 text-indigo-500 border-zinc-700 rounded bg-zinc-950 focus:ring-indigo-500 focus:ring-offset-zinc-900"
                 />
-                <label htmlFor="noVoiceover" className="ml-2 text-sm text-gray-300">
+                <label htmlFor="noVoiceover" className="ml-2 text-sm text-zinc-300">
                 No Voiceover
                 </label>
             </div>
         </div>
         {!settings.noVoiceover && (
-          <div className="space-y-3 mt-2 p-3 bg-violet-700/50 rounded-md">
+          <div className="space-y-3 mt-2 p-3 bg-zinc-950/70 rounded-md">
             <SelectField 
                 label="Voiceover Language"
                 value={settings.voiceoverLanguage}

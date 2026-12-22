@@ -15,6 +15,7 @@ interface SocialMediaTemplateFormProps {
 
 const SocialMediaTemplateForm: React.FC<SocialMediaTemplateFormProps> = ({ data, onChange }) => {
   const [dragOverLogo, setDragOverLogo] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [dragOverPoster, setDragOverPoster] = useState(false);
 
   const handleChange = <K extends keyof SocialMediaTemplateFormData>(key: K, value: SocialMediaTemplateFormData[K]) => {
@@ -38,7 +39,7 @@ const SocialMediaTemplateForm: React.FC<SocialMediaTemplateFormProps> = ({ data,
         if (event.dataTransfer.files[0].type.startsWith('image/')) {
           handleChange(fileType, event.dataTransfer.files[0]);
         } else {
-          alert("Please upload a valid image file (PNG, JPG, etc.).");
+          setUploadError("Please upload a valid image file (PNG, JPG, etc.).");
         }
         event.dataTransfer.clearData();
       }
@@ -53,6 +54,9 @@ const SocialMediaTemplateForm: React.FC<SocialMediaTemplateFormProps> = ({ data,
 
   return (
     <div className="space-y-4">
+      {uploadError && (
+        <p className="text-xs text-rose-300 bg-rose-950/50 border border-rose-900 px-3 py-2 rounded-lg">{uploadError}</p>
+      )}
       <div className="p-3 bg-yellow-800/60 border-2 border-yellow-500 rounded-lg text-yellow-100 text-xs space-y-1.5 shadow-lg">
         <h4 className="font-bold text-sm text-yellow-50">AI Image Generation - Not Direct Editing!</h4>
         <p>Please understand, this tool uses AI to <strong>generate a brand new image template</strong> based on your text descriptions and choices.</p>
@@ -65,48 +69,48 @@ const SocialMediaTemplateForm: React.FC<SocialMediaTemplateFormProps> = ({ data,
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-200 mb-1">Upload Logo (AI designs placeholder area)</label>
+          <label className="block text-sm font-medium text-zinc-200 mb-1">Upload Logo (AI designs placeholder area)</label>
           <label
             htmlFor="logoFile"
             onDrop={handleDropLogo}
             onDragOver={(e) => { e.preventDefault(); setDragOverLogo(true); }}
             onDragLeave={() => setDragOverLogo(false)}
             className={`flex flex-col items-center justify-center w-full h-28 border-2 border-dashed rounded-lg cursor-pointer transition-colors
-                          ${dragOverLogo ? 'border-pink-500 bg-pink-900/30' : 'border-violet-600 hover:border-violet-500 bg-violet-700 hover:bg-violet-600/70'}`}
+                          ${dragOverLogo ? 'border-indigo-500 bg-indigo-950/40' : 'border-zinc-700 hover:border-zinc-700 bg-zinc-950 hover:bg-zinc-800/80'}`}
           >
-            <UploadIcon className={`w-6 h-6 mb-1 ${dragOverLogo ? 'text-pink-400' : 'text-gray-400'}`} />
-            <p className={`text-xs ${dragOverLogo ? 'text-pink-300' : 'text-gray-300'}`}>Upload or drag & drop logo</p>
+            <UploadIcon className={`w-6 h-6 mb-1 ${dragOverLogo ? 'text-indigo-400' : 'text-zinc-400'}`} />
+            <p className={`text-xs ${dragOverLogo ? 'text-indigo-300' : 'text-zinc-300'}`}>Upload or drag & drop logo</p>
             <input id="logoFile" type="file" accept="image/png, image/jpeg, image/svg+xml" className="hidden" onChange={(e) => handleFileChange(e, 'logoFile')} />
           </label>
           {data.logoFile && (
-            <div className="mt-1.5 p-1 bg-violet-700/50 rounded-md text-xs">
+            <div className="mt-1.5 p-1 bg-zinc-950/70 rounded-md text-xs">
               <div className="flex items-center space-x-1.5">
-                <PhotoIcon className="w-4 h-4 text-pink-300 flex-shrink-0" />
-                <p className="text-pink-300 truncate flex-grow" title={data.logoFile.name}>{data.logoFile.name}</p>
+                <PhotoIcon className="w-4 h-4 text-indigo-300 flex-shrink-0" />
+                <p className="text-indigo-300 truncate flex-grow" title={data.logoFile.name}>{data.logoFile.name}</p>
                 <button onClick={() => removeFile('logoFile')} className="text-red-400 hover:text-red-300 p-0.5" title="Remove logo"><TrashIcon className="w-3.5 h-3.5" /></button>
               </div>
             </div>
           )}
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-200 mb-1">Upload Poster/Image (AI designs placeholder area)</label>
+          <label className="block text-sm font-medium text-zinc-200 mb-1">Upload Poster/Image (AI designs placeholder area)</label>
           <label
             htmlFor="posterFile"
             onDrop={handleDropPoster}
             onDragOver={(e) => { e.preventDefault(); setDragOverPoster(true); }}
             onDragLeave={() => setDragOverPoster(false)}
             className={`flex flex-col items-center justify-center w-full h-28 border-2 border-dashed rounded-lg cursor-pointer transition-colors
-                          ${dragOverPoster ? 'border-pink-500 bg-pink-900/30' : 'border-violet-600 hover:border-violet-500 bg-violet-700 hover:bg-violet-600/70'}`}
+                          ${dragOverPoster ? 'border-indigo-500 bg-indigo-950/40' : 'border-zinc-700 hover:border-zinc-700 bg-zinc-950 hover:bg-zinc-800/80'}`}
           >
-            <UploadIcon className={`w-6 h-6 mb-1 ${dragOverPoster ? 'text-pink-400' : 'text-gray-400'}`} />
-            <p className={`text-xs ${dragOverPoster ? 'text-pink-300' : 'text-gray-300'}`}>Upload or drag & drop poster</p>
+            <UploadIcon className={`w-6 h-6 mb-1 ${dragOverPoster ? 'text-indigo-400' : 'text-zinc-400'}`} />
+            <p className={`text-xs ${dragOverPoster ? 'text-indigo-300' : 'text-zinc-300'}`}>Upload or drag & drop poster</p>
             <input id="posterFile" type="file" accept="image/png, image/jpeg" className="hidden" onChange={(e) => handleFileChange(e, 'posterFile')} />
           </label>
           {data.posterFile && (
-            <div className="mt-1.5 p-1 bg-violet-700/50 rounded-md text-xs">
+            <div className="mt-1.5 p-1 bg-zinc-950/70 rounded-md text-xs">
               <div className="flex items-center space-x-1.5">
-                <PhotoIcon className="w-4 h-4 text-pink-300 flex-shrink-0" />
-                <p className="text-pink-300 truncate flex-grow" title={data.posterFile.name}>{data.posterFile.name}</p>
+                <PhotoIcon className="w-4 h-4 text-indigo-300 flex-shrink-0" />
+                <p className="text-indigo-300 truncate flex-grow" title={data.posterFile.name}>{data.posterFile.name}</p>
                 <button onClick={() => removeFile('posterFile')} className="text-red-400 hover:text-red-300 p-0.5" title="Remove poster"><TrashIcon className="w-3.5 h-3.5" /></button>
               </div>
             </div>
@@ -115,75 +119,75 @@ const SocialMediaTemplateForm: React.FC<SocialMediaTemplateFormProps> = ({ data,
       </div>
       
       <div>
-        <label htmlFor="platform" className="block text-sm font-medium text-gray-200 mb-1">Social Media Platform</label>
+        <label htmlFor="platform" className="block text-sm font-medium text-zinc-200 mb-1">Social Media Platform</label>
         <div className="relative">
           <select
             id="platform"
             value={data.platform}
             onChange={(e) => handleChange('platform', e.target.value)}
-            className="w-full bg-violet-700 border border-violet-600 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-pink-500 appearance-none"
+            className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none"
           >
             {SOCIAL_MEDIA_TEMPLATE_PLATFORM_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.name} ({opt.ratio})</option>)}
           </select>
-          <ChevronDownIcon className="w-5 h-5 text-gray-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
+          <ChevronDownIcon className="w-5 h-5 text-zinc-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label htmlFor="labelType" className="block text-sm font-medium text-gray-200 mb-1">Label Text</label>
+          <label htmlFor="labelType" className="block text-sm font-medium text-zinc-200 mb-1">Label Text</label>
           <div className="relative">
             <select
               id="labelType"
               value={data.labelType}
               onChange={(e) => handleChange('labelType', e.target.value)}
-              className="w-full bg-violet-700 border border-violet-600 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-pink-500 appearance-none"
+              className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none"
             >
               {SOCIAL_MEDIA_TEMPLATE_LABEL_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
             </select>
-            <ChevronDownIcon className="w-5 h-5 text-gray-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
+            <ChevronDownIcon className="w-5 h-5 text-zinc-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
         <div>
-          <label htmlFor="visualStyle" className="block text-sm font-medium text-gray-200 mb-1">Label Visual Style</label>
+          <label htmlFor="visualStyle" className="block text-sm font-medium text-zinc-200 mb-1">Label Visual Style</label>
           <div className="relative">
             <select
               id="visualStyle"
               value={data.visualStyle}
               onChange={(e) => handleChange('visualStyle', e.target.value)}
-              className="w-full bg-violet-700 border border-violet-600 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-pink-500 appearance-none"
+              className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none"
             >
               {SOCIAL_MEDIA_TEMPLATE_VISUAL_STYLE_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
             </select>
-            <ChevronDownIcon className="w-5 h-5 text-gray-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
+            <ChevronDownIcon className="w-5 h-5 text-zinc-400 absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
       </div>
 
       <div>
-        <label htmlFor="customDate" className="block text-sm font-medium text-gray-200 mb-1">Custom Date / Event Time (Optional)</label>
+        <label htmlFor="customDate" className="block text-sm font-medium text-zinc-200 mb-1">Custom Date / Event Time (Optional)</label>
         <input
           type="text"
           id="customDate"
           value={data.customDate || ''}
           onChange={(e) => handleChange('customDate', e.target.value)}
           placeholder="e.g., October 26th, Next Friday at 8 PM, This Weekend"
-          className="w-full bg-violet-700 border border-violet-600 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-pink-500"
+          className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
         />
       </div>
 
       <div>
-        <label htmlFor="customDetailPrompt" className="block text-sm font-medium text-gray-200 mb-1">Additional Details / Custom Prompt (Optional)</label>
+        <label htmlFor="customDetailPrompt" className="block text-sm font-medium text-zinc-200 mb-1">Additional Details / Custom Prompt (Optional)</label>
         <textarea
           id="customDetailPrompt"
           rows={3}
           value={data.customDetailPrompt || ''}
           onChange={(e) => handleChange('customDetailPrompt', e.target.value)}
           placeholder="e.g., Logo style: red circle with white eagle. Poster style: dark blue with yellow text. Theme: action movie. Add subtle film grain."
-          className="w-full bg-violet-700 border border-violet-600 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-pink-500"
+          className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
         />
       </div>
-      <p className="mt-1 text-xs text-gray-400">The AI will generate a social media template image based on your choices and descriptions.</p>
+      <p className="mt-1 text-xs text-zinc-400">The AI will generate a social media template image based on your choices and descriptions.</p>
     </div>
   );
 };

@@ -1,5 +1,6 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { 
     InputType, VideoRatio, VideoStyle, IdeaToScriptFormData, 
     StyleSettingsData, EnhanceVideoFormData, PdfToScriptFormData, 
@@ -9,10 +10,10 @@ import {
     AiAgeMorphFormData, PixelArtGeneratorFormData, SocialMediaTemplateFormData, 
     ContentAnalyzerFormData, AvengersAvatarFormData, AiProductAdFormData, AiPresentationAssistantFormData,
     AiBlogPostWriterFormData, 
-    PresentationSlideData, GeminiMessageContent, GroundingChunk,
+    PresentationSlideData,
     TextToVideoFormData, VideoSettingsData, VoiceEmotion, MusicGenre, 
     SpeechRecognition, SpeechRecognitionEvent, SpeechRecognitionErrorEvent,
-    ReelsCreatorFormData
+    ReelsCreatorFormData, AudioTranscribeFormData, SavedProject
 } from '../types';
 import { 
     INPUT_TYPE_OPTIONS, TONE_OPTIONS, LANGUAGE_OPTIONS, DURATION_OPTIONS, 
@@ -53,14 +54,16 @@ import AiPresentationAssistantForm from './ContentProviderForms/AiPresentationAs
 import AiBlogPostWriterForm from './ContentProviderForms/AiBlogPostWriterForm'; 
 import PromptToVideoForm from './ContentProviderForms/PromptToVideoForm'; 
 import ReelsCreatorForm from './ContentProviderForms/ReelsCreatorForm';
+import AudioTranscribeForm from './ContentProviderForms/AudioTranscribeForm';
 import SongStyleDefiner from './SongStyleDefiner'; 
 import StyleDefiner from './StyleDefiner';
 import VideoStyleDefiner from './VideoStyleDefiner'; 
 import PreviewArea from './PreviewArea';
 import EditingPreviewScreen from './EditingPreviewScreen'; 
 import ExportModal from './ExportModal'; 
-import { generateTextContent, generateAiImage, generateImageModification, parseJsonResponse, generateFacialDescription, constructAvengersImagenPrompt, generateAiVideo } from '../services/aiService';
-import { SparklesIcon, MicrophoneIcon } from './icons';
+import { generateTextContent, generateAiImage, generateImageModification, parseJsonResponse, generateFacialDescription, constructAvengersImagenPrompt, transcribeAudio } from '../services/aiService';
+import { saveProject } from '../services/projectStorage';
+import { SparklesIcon } from './icons';
 
 
 // Helper to read file as base64
@@ -75,7 +78,9 @@ const readFileAsBase64 = (file: File): Promise<string> => {
 
 
 const CreationWorkflow: React.FC = () => {
-  const [selectedInputType, setSelectedInputType] = useState<InputType>(INPUT_TYPE_OPTIONS[0].id); 
+  const location = useLocation();
+  const [selectedInputType, setSelectedInputType] = useState<InputType>(InputType.IDEA_TO_SCRIPT);
+  const [currentProjectId, setCurrentProjectId] = useState<string | undefined>(undefined);
   
   // Form data states
   const initialReelsCreatorFormData: ReelsCreatorFormData = {
@@ -188,6 +193,12 @@ const CreationWorkflow: React.FC = () => {
     analysisType: ANALYSIS_TYPE_OPTIONS[0],
     specificInstructions: '',
   };
+  const initialAudioTranscribeFormData: AudioTranscribeFormData = {
+    audioFile: null,
+    recordedAudioBase64: null,
+    recordedAudioLabel: undefined,
+    instructions: '',
+  };
   
   const initialTextToVideoFormData: TextToVideoFormData = { 
     textPrompt: '',
@@ -257,6 +268,7 @@ const CreationWorkflow: React.FC = () => {
   const [voiceStyleSyncFormData, setVoiceStyleSyncFormData] = useState<VoiceStyleSyncFormData>(initialVoiceStyleSyncFormData);
   const [aiAgeMorphFormData, setAiAgeMorphFormData] = useState<AiAgeMorphFormData>(initialAiAgeMorphFormData);
   const [contentAnalyzerFormData, setContentAnalyzerFormData] = useState<ContentAnalyzerFormData>(initialContentAnalyzerFormData);
+  const [audioTranscribeFormData, setAudioTranscribeFormData] = useState<AudioTranscribeFormData>(initialAudioTranscribeFormData);
   const [textToVideoFormData, setTextToVideoFormData] = useState<TextToVideoFormData>(initialTextToVideoFormData); 
   const [videoSettings, setVideoSettings] = useState<VideoSettingsData>(initialVideoSettingsData);
 
@@ -293,6 +305,24 @@ const CreationWorkflow: React.FC = () => {
     setError(null);
   }, []);
 
+  useEffect(() => {
+    const state = location.state as { savedProject?: SavedProject; initialTool?: InputType } | null;
+    if (state?.savedProject) {
+      const proj = state.savedProject;
+      setSelectedInputType(proj.inputType);
+      setGeneratedItem(proj.result);
+      setCurrentProjectId(proj.id);
+      setStoryboardText(proj.result.storyboard || proj.result.scriptContent || null);
+      setConceptImageUrl(proj.result.conceptImageUrl || proj.result.albumArtUrl || null);
+      setError(null);
+    } else if (state?.initialTool) {
+      setSelectedInputType(state.initialTool);
+      setGeneratedItem(null);
+      setCurrentProjectId(undefined);
+      resetGenerationState();
+    }
+  }, [location.state, resetGenerationState]);
+
   const resetAllForms = () => {
     setReelsCreatorFormData(initialReelsCreatorFormData);
     setIdeaFormData(initialIdeaFormData);
@@ -313,7 +343,9 @@ const CreationWorkflow: React.FC = () => {
     setVoiceStyleSyncFormData(initialVoiceStyleSyncFormData);
     setAiAgeMorphFormData(initialAiAgeMorphFormData);
     setContentAnalyzerFormData(initialContentAnalyzerFormData);
-    setTextToVideoFormData(initialTextToVideoFormData); 
+    setAudioTranscribeFormData(initialAudioTranscribeFormData);
+    setTextToVideoFormData(initialTextToVideoFormData);
+    setCurrentProjectId(undefined);
     setVideoSettings(initialVideoSettingsData);
     setStyleSettings({ 
       videoRatio: VideoRatio.SIXTEEN_NINE,
@@ -325,6 +357,12 @@ const CreationWorkflow: React.FC = () => {
     setSongStyleSettings(DEFAULT_SONG_STYLE_SETTINGS);
   };
 
+
+  const handleUpdateGeneratedItem = useCallback((updated: GenerationResult) => {
+    setGeneratedItem(updated);
+    const saved = saveProject(selectedInputType, updated, currentProjectId);
+    setCurrentProjectId(saved.id);
+  }, [selectedInputType, currentProjectId]);
 
   const handleInputTypeChange = useCallback((inputType: InputType) => {
     resetAllForms();
@@ -393,44 +431,69 @@ const CreationWorkflow: React.FC = () => {
             if (currentGenerationSteps[i].includes("Generating cinematic video scenes")) {
                 const { script, template, brandColors, logoFile, addCaptions } = reelsCreatorFormData;
                 
-                let reelPrompt = `Create a short-form vertical video (Reel) under 60 seconds using the veo-3.1-fast-generate-preview model.
-Script: "${script}"
+                const reelPrompt = `Create a complete, production-ready 9:16 vertical Reel script and scene-by-scene storyboard (under 60 seconds).
+Script/Concept: "${script}"
 Template/Theme: ${template}
-Video Style: ${videoSettings.customArtStyle}
-Aspect Ratio: 9:16 (non-negotiable)
-`;
-                if(videoSettings.audioSettings.voiceoverEnabled && videoSettings.audioSettings.voiceoverSettings) {
-                    reelPrompt += `Voiceover Settings: Use a ${videoSettings.audioSettings.voiceoverSettings.speakerStyle} ${videoSettings.audioSettings.voiceoverSettings.tone} voice in ${videoSettings.audioSettings.voiceoverSettings.language}.\n`;
-                }
-                if(videoSettings.audioSettings.musicEnabled && videoSettings.audioSettings.musicSettings) {
-                    reelPrompt += `Music Settings: Genre should be ${videoSettings.audioSettings.musicSettings.genre} with a mood of ${videoSettings.audioSettings.musicSettings.mood}.\n`;
-                }
+Visual Style: ${videoSettings.customArtStyle}
+Voiceover: ${videoSettings.audioSettings.voiceoverEnabled && videoSettings.audioSettings.voiceoverSettings ? `${videoSettings.audioSettings.voiceoverSettings.speakerStyle}, ${videoSettings.audioSettings.voiceoverSettings.tone}, ${videoSettings.audioSettings.voiceoverSettings.language}` : 'None'}
+Music Mood: ${videoSettings.audioSettings.musicEnabled && videoSettings.audioSettings.musicSettings ? `${videoSettings.audioSettings.musicSettings.genre}, ${videoSettings.audioSettings.musicSettings.mood}` : 'None'}
+${brandColors ? `Brand Colors: ${brandColors}` : ''}
+${logoFile ? `Brand Watermark Note: Incorporate logo placement concept.` : ''}
+${addCaptions ? `Include timed on-screen caption cues.` : ''}
 
-                if (brandColors) reelPrompt += `Incorporate these brand colors prominently: ${brandColors}.\n`;
-                if (logoFile) reelPrompt += `Include a subtle watermark using the provided logo file concept.\n`;
-                if (addCaptions) reelPrompt += `Generate and burn-in stylized captions for any dialogue.\n`;
+Format with:
+1. Hook (0-3s)
+2. Scene-by-Scene Visual Directions, Camera Moves & Timing
+3. Spoken Voiceover Script
+4. Caption Overlay Text & Call to Action`;
 
-                mainPromptForVideoGenerator = reelPrompt;
-                setStoryboardText(mainPromptForVideoGenerator);
-
-                const videoUrl = await generateAiVideo(
-                    mainPromptForVideoGenerator,
-                    "Up to 60 seconds", // Reels duration
-                    videoSettings.customArtStyle,
-                    VideoRatio.NINE_SIXTEEN
+                const storyboard = await generateTextContent(
+                  reelPrompt,
+                  "You are a viral short-form video director and scriptwriter. Create clear, punchy, ready-to-shoot 9:16 Reel storyboards."
                 );
+                mainPromptForVideoGenerator = storyboard;
+                setStoryboardText(storyboard);
                 
                 tempGeneratedItem = { 
-                    type: 'video', 
-                    url: videoUrl, 
-                    title: `Reel for: ${script.substring(0,30) || 'AI Reel'}`, 
-                    storyboard: mainPromptForVideoGenerator, 
+                    type: 'script', 
+                    url: `data:text/plain;charset=utf-8,${encodeURIComponent(storyboard)}`, 
+                    title: `Reel Storyboard: ${script.substring(0,30) || 'AI Reel'}`, 
+                    scriptContent: storyboard,
+                    storyboard, 
                     videoStyle: videoSettings.customArtStyle, 
                     videoRatio: VideoRatio.NINE_SIXTEEN,
                     videoSettingsUsed: videoSettings, 
-                    hashtags: ["#AIReel", "#Veo", "#ShortFormVideo", `#${template.replace(/\s+/g, '')}`] 
+                    hashtags: ["#AIReel", "#Storyboard", `#${template.replace(/\s+/g, '')}`] 
                 };
             }
+          } else if (selectedInputType === InputType.AUDIO_TRANSCRIBE && currentGenerationSteps[i].includes("Transcribing speech")) {
+            let audioBase64 = audioTranscribeFormData.recordedAudioBase64 || null;
+            let sourceLabel = audioTranscribeFormData.recordedAudioLabel || 'Recording';
+            if (!audioBase64 && audioTranscribeFormData.audioFile) {
+              if (audioTranscribeFormData.audioFile.size > 18 * 1024 * 1024) {
+                throw new Error('Audio file exceeds the 18 MB upload limit. Please trim or compress the clip.');
+              }
+              audioBase64 = await readFileAsBase64(audioTranscribeFormData.audioFile);
+              sourceLabel = audioTranscribeFormData.audioFile.name;
+            }
+            if (!audioBase64) {
+              throw new Error('Please upload an audio file or record from your microphone first.');
+            }
+            const instructions = audioTranscribeFormData.instructions?.trim()
+              ? `Transcribe this audio accurately. Additional instructions: ${audioTranscribeFormData.instructions.trim()}`
+              : 'Transcribe this audio accurately with clean punctuation and paragraph breaks.';
+            const transcript = await transcribeAudio(audioBase64, instructions);
+            if (!transcript.trim()) {
+              throw new Error('No speech was detected in the audio clip.');
+            }
+            tempGeneratedItem = {
+              type: 'script',
+              url: `data:text/plain;charset=utf-8,${encodeURIComponent(transcript)}`,
+              title: `Transcript: ${sourceLabel}`,
+              scriptContent: transcript,
+              hashtags: ['#AudioTranscript', '#GeminiAudio'],
+            };
+            setStoryboardText(transcript);
           } else if (selectedInputType === InputType.IMAGE_TO_PROMPT && currentGenerationSteps[i].includes("Generating descriptive prompt")) {
             if (!imageToPromptFormData.imageFile) throw new Error("Image file is required for Image to Prompt.");
             const base64Image = await readFileAsBase64(imageToPromptFormData.imageFile);
@@ -579,31 +642,30 @@ The final image should be a complete, ready-to-use template where the AI has gen
                 
                 mainPromptForVideoGenerator = comprehensivePrompt;
                 setStoryboardText(mainPromptForVideoGenerator);
-            } else if (currentGenerationSteps[i].includes("Simulating scene-by-scene video generation")) {
+            } else if (currentGenerationSteps[i].includes("Building scene-by-scene video storyboard")) {
                 if (!mainPromptForVideoGenerator) throw new Error("Main prompt for video generator not created.");
                 
                 const currentPreset = VIDEO_PLATFORM_PRESETS.find(p => p.id === videoSettings.platformPresetId) || VIDEO_PLATFORM_PRESETS[1];
                 const finalVideoRatio = currentPreset.id === 'custom' && videoSettings.videoRatioOverride ? videoSettings.videoRatioOverride : currentPreset.ratio;
-                const targetDurationLabel = `${textToVideoFormData.numScenes ? textToVideoFormData.numScenes * 5 : 15} seconds (estimated)`; 
                 
-                const videoUrl = await generateAiVideo(
-                    mainPromptForVideoGenerator,
-                    targetDurationLabel,
-                    videoSettings.customArtStyle,
-                    finalVideoRatio
+                const storyboard = await generateTextContent(
+                  `Expand the following video brief into a detailed, production-ready shot-by-shot storyboard, voiceover script, camera direction, lighting notes, and sound cues:\n\n${mainPromptForVideoGenerator}`,
+                  "You are an award-winning commercial film director and storyboard artist."
                 );
+                setStoryboardText(storyboard);
                 
                 tempGeneratedItem = { 
-                    type: 'video', 
-                    url: videoUrl, 
-                    title: `Video for: ${textToVideoFormData.textPrompt.substring(0,30) || 'AI Video'}`, 
-                    storyboard: mainPromptForVideoGenerator, 
+                    type: 'script', 
+                    url: `data:text/plain;charset=utf-8,${encodeURIComponent(storyboard)}`, 
+                    title: `Video Storyboard: ${textToVideoFormData.textPrompt.substring(0,30) || 'AI Video'}`, 
+                    scriptContent: storyboard,
+                    storyboard, 
                     videoStyle: videoSettings.customArtStyle, 
                     videoRatio: finalVideoRatio,
                     videoSettingsUsed: videoSettings, 
-                    hashtags: ["#AIVideo", "#TextToVideo", `#${(videoSettings.customArtStyle as string).replace(/\s+/g, '')}`] 
+                    hashtags: ["#VideoStoryboard", "#TextToVideo", `#${(videoSettings.customArtStyle as string).replace(/\s+/g, '')}`] 
                 };
-                 setConceptImageUrl(null); 
+                setConceptImageUrl(null); 
             }
           }
           else if (selectedInputType === InputType.IDEA_TO_SCRIPT && currentGenerationSteps[i].includes("Drafting scenes")) {
@@ -612,8 +674,26 @@ The final image should be a complete, ready-to-use template where the AI has gen
             tempGeneratedItem = { type: 'script', url: `data:text/plain;charset=utf-8,${encodeURIComponent(script)}`, title: `Script for ${ideaFormData.idea.substring(0,20)}`, scriptContent: script, hashtags: ["#AIScript", "#Screenwriting"] };
             setStoryboardText(script);
           } else if (selectedInputType === InputType.PDF_TO_SCRIPT && currentGenerationSteps[i].includes("Structuring video script")) {
-            const prompt = `Convert the key information from the processed PDF (and optional context image) into a video script. Desired video style: ${styleSettings.videoStyle}. Voiceover: ${styleSettings.noVoiceover ? 'None' : `${styleSettings.voiceoverLanguage}, ${styleSettings.voiceoverStyle}`}. PDF Content Summary: Extracted text from PDF. Image context: ${pdfFormData.imageFile ? 'Provided' : 'None'}.`;
-            const script = await generateTextContent(prompt, "You are an AI assistant that converts documents to video scripts.", pdfFormData.imageFile ? await readFileAsBase64(pdfFormData.imageFile) : null);
+            let pdfBase64: string | null = null;
+            if (pdfFormData.pdfFile) {
+              if (pdfFormData.pdfFile.size > 18 * 1024 * 1024) {
+                throw new Error('PDF file exceeds the 18 MB upload limit. Please use a smaller PDF.');
+              }
+              pdfBase64 = await readFileAsBase64(pdfFormData.pdfFile);
+            }
+            const imageBase64 = pdfFormData.imageFile ? await readFileAsBase64(pdfFormData.imageFile) : null;
+            const prompt = `Read the attached PDF document${pdfFormData.pdfFile ? ` ("${pdfFormData.pdfFile.name}")` : ''}${imageBase64 ? ' and context image' : ''}, extract the key takeaways, and convert them into a well-structured, ready-to-record video script.
+Desired video style: ${styleSettings.videoStyle}.
+Voiceover: ${styleSettings.noVoiceover ? 'None (on-screen text and visuals only)' : `${styleSettings.voiceoverLanguage}, ${styleSettings.voiceoverStyle}`}.
+Include clear scene headings, visual cues, and spoken narration lines.`;
+            const script = await generateTextContent(
+              prompt,
+              "You are an expert video producer who converts real documents and PDFs into engaging, accurate video scripts.",
+              imageBase64,
+              undefined,
+              pdfBase64,
+              pdfBase64 ? 'document' : undefined
+            );
             tempGeneratedItem = { type: 'script', url: `data:text/plain;charset=utf-8,${encodeURIComponent(script)}`, title: `Script from ${pdfFormData.pdfFile?.name || 'PDF'}`, scriptContent: script, hashtags: ["#PDFtoScript", "#VideoProduction"] };
             setStoryboardText(script);
           } else if (selectedInputType === InputType.TEXT_TO_SONG && currentGenerationSteps[i].includes("Generating themed album art")) {
@@ -670,8 +750,21 @@ Enhance Lyrics: ${textToSongFormData.aiLyricEnhancement ? 'Yes' : 'No'}`;
             setStoryboardText(constructedVideoPromptFromAdData); 
           } else if (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR && currentGenerationSteps[i].includes("Encoding final ad")) { 
             if (!constructedVideoPromptFromAdData) throw new Error("Video prompt not formulated for Product Ad.");
-            const videoUrl = await generateAiVideo(constructedVideoPromptFromAdData, aiProductAdFormData.adDuration, aiProductAdFormData.adStyle as VideoStyle, styleSettings.videoRatio);
-            tempGeneratedItem = { type: 'video', url: videoUrl, title: `Product Ad: ${aiProductAdFormData.productName}`, storyboard: constructedVideoPromptFromAdData, videoStyle: aiProductAdFormData.adStyle as VideoStyle, videoRatio: styleSettings.videoRatio, hashtags: ["#AIProductAd", `#${aiProductAdFormData.productCategory.replace(/\s/g, "")}`] };
+            const adScript = await generateTextContent(
+              `Turn this product video ad brief into a ready-to-shoot commercial script with timestamps, visual shot list, voiceover lines, on-screen text overlays, and strong call-to-action:\n\n${constructedVideoPromptFromAdData}`,
+              "You are a senior commercial ad director and copywriter."
+            );
+            setStoryboardText(adScript);
+            tempGeneratedItem = {
+              type: 'script',
+              url: `data:text/plain;charset=utf-8,${encodeURIComponent(adScript)}`,
+              title: `Product Ad Script: ${aiProductAdFormData.productName}`,
+              scriptContent: adScript,
+              storyboard: adScript,
+              videoStyle: aiProductAdFormData.adStyle as VideoStyle,
+              videoRatio: styleSettings.videoRatio,
+              hashtags: ["#AIProductAd", "#AdScript", `#${aiProductAdFormData.productCategory.replace(/\s/g, "")}`]
+            };
           } else if (selectedInputType === InputType.ENHANCE_VIDEO && currentGenerationSteps[i].includes("Generating AI suggestions")) {
             const uploadedVideo = enhanceVideoFormData.videoFile;
             let videoBase64: string | null = null;
@@ -851,18 +944,19 @@ The response MUST be a valid JSON object with the following structure:
         } 
       
       if (tempGeneratedItem.type) { 
-        let finalMessage = "Generation complete!";
-        if (tempGeneratedItem.type === 'video' && selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR) finalMessage = "Text-to-Video generation complete!";
-        else if (tempGeneratedItem.type === 'video' && selectedInputType === InputType.AI_PRODUCT_AD_CREATOR) finalMessage = "AI Product Video Ad complete!";
-        else if (tempGeneratedItem.type === 'video' && selectedInputType === InputType.REELS_CREATOR) finalMessage = "Reel generation complete!";
-        else if (tempGeneratedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.PIXEL_ART_GENERATOR) finalMessage = "Pixel Art generation complete!";
-        else if (tempGeneratedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR) finalMessage = "Social Media Template generation complete!";
-        else if (tempGeneratedItem.type === 'prompt' && selectedInputType === InputType.IMAGE_TO_PROMPT) finalMessage = "Image analysis complete. Prompt generated!";
+        let finalMessage = "Generation complete! Saved to your Dashboard.";
+        if (selectedInputType === InputType.REELS_CREATOR) finalMessage = "Reel storyboard complete & saved!";
+        else if (selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR) finalMessage = "Video storyboard complete & saved!";
+        else if (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR) finalMessage = "Product ad script & storyboard saved!";
+        else if (selectedInputType === InputType.AUDIO_TRANSCRIBE) finalMessage = "Audio transcript complete & saved!";
+        else if (selectedInputType === InputType.IMAGE_TO_PROMPT) finalMessage = "Image analysis complete & saved!";
 
-
-        setGenerationMessage(finalMessage);
         if (!tempGeneratedItem.hashtags) tempGeneratedItem.hashtags = [];
-        setGeneratedItem(tempGeneratedItem as GenerationResult);
+        const finalResult = tempGeneratedItem as GenerationResult;
+        const saved = saveProject(selectedInputType, finalResult);
+        setCurrentProjectId(saved.id);
+        setGenerationMessage(finalMessage);
+        setGeneratedItem(finalResult);
         setError(null); 
         setIsGenerating(false);
       } else { 
@@ -876,7 +970,7 @@ The response MUST be a valid JSON object with the following structure:
             InputType.AI_BLOG_POST_WRITER, InputType.ENHANCE_VIDEO, InputType.TEXT_TO_PROMPT,
             InputType.IMAGE_TO_PROMPT, InputType.AI_PROMPT_REVERSER_TRANSLATOR,
             InputType.VOICE_STYLE_SYNC, InputType.AI_AGE_MORPH_GENERATOR, 
-            InputType.CONTENT_ANALYZER_RECOMMENDER,
+            InputType.CONTENT_ANALYZER_RECOMMENDER, InputType.AUDIO_TRANSCRIBE,
         ];
         
         if (finalStepExpectedTypes.includes(selectedInputType)) {
@@ -908,7 +1002,7 @@ The response MUST be a valid JSON object with the following structure:
     aiProductAdFormData, aiPresentationAssistantFormData, aiBlogPostWriterFormData, 
     imageToPromptFormData, aiPromptReverserTranslatorFormData,
     voiceStyleSyncFormData, aiAgeMorphFormData, 
-    contentAnalyzerFormData, textToVideoFormData, videoSettings, reelsCreatorFormData, resetGenerationState
+    contentAnalyzerFormData, audioTranscribeFormData, textToVideoFormData, videoSettings, reelsCreatorFormData, resetGenerationState
   ]);
 
   const toggleListening = () => {
@@ -1008,8 +1102,10 @@ The response MUST be a valid JSON object with the following structure:
         return <AiAgeMorphForm data={aiAgeMorphFormData} onChange={setAiAgeMorphFormData} />;
       case InputType.CONTENT_ANALYZER_RECOMMENDER: 
         return <ContentAnalyzerForm data={contentAnalyzerFormData} onChange={setContentAnalyzerFormData} />;
+      case InputType.AUDIO_TRANSCRIBE:
+        return <AudioTranscribeForm data={audioTranscribeFormData} onChange={setAudioTranscribeFormData} />;
       default:
-        return <p className="text-gray-300">Select an input type to begin.</p>;
+        return <p className="text-zinc-300">Select an input type to begin.</p>;
     }
   };
   
@@ -1029,10 +1125,10 @@ The response MUST be a valid JSON object with the following structure:
     ].includes(selectedInputType)) {
         if (selectedInputType === InputType.VOICE_STYLE_SYNC) {
          return (
-            <div className="text-sm text-gray-300 bg-violet-700/50 p-3 rounded-md">
-                <p className="font-semibold text-gray-100 mb-1">Voice Style:</p>
+            <div className="text-sm text-zinc-300 bg-zinc-950/70 p-3 rounded-md">
+                <p className="font-semibold text-zinc-100 mb-1">Voice Style:</p>
                 <p className="mb-2">Managed by uploaded voice sample (simulated) and/or custom voice style prompt in Step 2.</p>
-                <p className="font-semibold text-gray-100 mb-1">Conceptual Video Style:</p>
+                <p className="font-semibold text-zinc-100 mb-1">Conceptual Video Style:</p>
                 <p className="mb-2">General video style settings below would apply to a fully generated video. For this narration package, they are conceptual.</p>
                 <StyleDefiner settings={styleSettings} onChange={setStyleSettings} />
             </div>
@@ -1050,22 +1146,22 @@ The response MUST be a valid JSON object with the following structure:
     else if (selectedInputType === InputType.AI_AGE_MORPH_GENERATOR) message = "Target age, gender, and photo style are configured in Step 2 for AI Age Morph.";
     else if (selectedInputType === InputType.CONTENT_ANALYZER_RECOMMENDER) message = "Analysis type and specific instructions in Step 2 guide the output style."; 
     
-    return <p className="text-sm text-gray-400">{message}</p>;
+    return <p className="text-sm text-zinc-400">{message}</p>;
   }
 
   let generateButtonText = 'Generate';
     switch(selectedInputType) {
         case InputType.REELS_CREATOR:
-            generateButtonText = 'Generate Reel (veo-3.1-fast-generate-preview)';
+            generateButtonText = 'Generate Reel Storyboard';
             break;
         case InputType.TEXT_TO_VIDEO_GENERATOR: 
-            generateButtonText = 'Generate Video (veo-3.1-fast-generate-preview)';
+            generateButtonText = 'Generate Video Storyboard';
             break;
         case InputType.PIXEL_ART_GENERATOR: 
-            generateButtonText = 'Generate Pixel Art';
+            generateButtonText = 'Generate Pixel Art (Paid Key)';
             break;
         case InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR:
-            generateButtonText = 'Generate Social Template';
+            generateButtonText = 'Generate Social Template (Paid Key)';
             break;
         case InputType.IDEA_TO_SCRIPT:
         case InputType.PDF_TO_SCRIPT:
@@ -1073,13 +1169,13 @@ The response MUST be a valid JSON object with the following structure:
             break;
         case InputType.TEXT_TO_IMAGE_GENERATOR:
         case InputType.IMAGE_TO_AI_IMAGE:
-            generateButtonText = 'Generate Image (Imagen)';
+            generateButtonText = 'Generate Image (Paid Key)';
             break;
         case InputType.AVENGERS_AVATAR_GENERATOR:
-            generateButtonText = 'Generate Superhero Avatar';
+            generateButtonText = 'Generate Superhero Avatar (Paid Key)';
             break;
         case InputType.AI_PRODUCT_AD_CREATOR: 
-            generateButtonText = 'Generate Ad (veo-3.1-fast-generate-preview)';
+            generateButtonText = 'Generate Ad Script & Storyboard';
             break;
         case InputType.AI_PRESENTATION_ASSISTANT: 
             generateButtonText = 'Create Presentation Package';
@@ -1088,10 +1184,10 @@ The response MUST be a valid JSON object with the following structure:
             generateButtonText = 'Create Blog Post';
             break;
         case InputType.ENHANCE_VIDEO:
-            generateButtonText = 'Get Enhancement Suggestions';
+            generateButtonText = 'Analyze & Suggest Enhancements';
             break;
         case InputType.TEXT_TO_SONG:
-            generateButtonText = 'Generate Song Package';
+            generateButtonText = 'Generate Song Lyrics & Plan';
             break;
         case InputType.TEXT_TO_PROMPT:
             generateButtonText = 'Generate Prompt';
@@ -1106,10 +1202,13 @@ The response MUST be a valid JSON object with the following structure:
             generateButtonText = 'Create Narration Package';
             break;
         case InputType.AI_AGE_MORPH_GENERATOR:
-            generateButtonText = 'Generate Age Morph (Gemini+Imagen)';
+            generateButtonText = 'Generate Age Morph (Paid Key)';
             break;
         case InputType.CONTENT_ANALYZER_RECOMMENDER: 
             generateButtonText = 'Analyze Content';
+            break;
+        case InputType.AUDIO_TRANSCRIBE:
+            generateButtonText = 'Transcribe Audio';
             break;
         default:
             generateButtonText = 'Generate';
@@ -1117,151 +1216,109 @@ The response MUST be a valid JSON object with the following structure:
 
 
   return (
-    <div className="flex flex-col lg:flex-row gap-8 h-full">
+    <div className="flex flex-col lg:flex-row gap-6 h-full">
       {/* Left-Hand Control Panel */}
-      <div className="lg:w-1/3 bg-violet-800 p-6 rounded-lg shadow-xl space-y-6 overflow-y-auto max-h-[calc(100vh-12rem)]">
+      <div className="lg:w-[380px] xl:w-[420px] shrink-0 bg-zinc-900 border border-zinc-800 p-5 sm:p-6 rounded-2xl shadow-xl space-y-6 overflow-y-auto lg:max-h-[calc(100vh-8rem)]">
         <div>
-          <h2 className="text-xl font-semibold text-pink-400 mb-1">Step 1: Choose Your Tool</h2>
-          <p className="text-sm text-gray-300 mb-3">What AI magic do you want to perform?</p>
+          <h2 className="text-base font-semibold text-white mb-1">1. Choose Tool</h2>
+          <p className="text-xs text-zinc-400 mb-3">Select a workflow by category.</p>
           <InputSelector selectedType={selectedInputType} onChange={handleInputTypeChange} />
         </div>
 
         <div>
-          <h2 className="text-xl font-semibold text-pink-400 mb-1">Step 2: Provide Your Content</h2>
-           <p className="text-sm text-gray-300 mb-3">
+          <h2 className="text-base font-semibold text-white mb-1">2. Provide Content</h2>
+          <p className="text-xs text-zinc-400 mb-3">
             {selectedInputType === InputType.REELS_CREATOR
-                ? "Provide a script and branding details for your Reel. Style will be locked to 9:16."
-                : selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR 
-                ? "Enter text, record voice, or upload an image to kickstart your video."
-                : selectedInputType === InputType.PIXEL_ART_GENERATOR
-                    ? "Describe your pixel art, choose style, and resolution."
-                    : selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR
-                        ? "Define your template: platform, label, style. AI generates a new template with areas designed to simulate your logo/poster (uploaded files are for AI's conceptual reference only; describe their style in 'Additional Details' for better results)."
-                        : selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR
-                            ? "Describe the image you want the AI to create using a text prompt."
-                        : selectedInputType === InputType.IMAGE_TO_PROMPT 
-                            ? "Upload an image and select target language. AI will describe the image to create a prompt." 
-                            : selectedInputType === InputType.AVENGERS_AVATAR_GENERATOR
-                                ? "Upload a clear face photo and choose your superhero style."
-                                : selectedInputType === InputType.AI_PRODUCT_AD_CREATOR
-                                    ? "Fill in product details to get an AI-generated video ad (simulated veo-3.1-fast-generate-preview)."
-                                    : "Fill in the details for your chosen tool."}
-           </p>
+              ? "Provide a script and branding details for your Reel. Format is locked to 9:16."
+              : selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR
+              ? "Enter text, record voice, or upload an image to build your storyboard."
+              : selectedInputType === InputType.PIXEL_ART_GENERATOR
+              ? "Describe your pixel art, choose style, and resolution (paid key required)."
+              : selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR
+              ? "Define your template platform, label, and visual style (paid key required)."
+              : selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR
+              ? "Describe the image you want to create (paid key required)."
+              : selectedInputType === InputType.IMAGE_TO_PROMPT
+              ? "Upload an image and select target language. Gemini will describe the image as a prompt."
+              : selectedInputType === InputType.AVENGERS_AVATAR_GENERATOR
+              ? "Upload a clear face photo and choose your superhero style (paid key required)."
+              : selectedInputType === InputType.AI_PRODUCT_AD_CREATOR
+              ? "Fill in product details to generate a complete video ad storyboard and script."
+              : selectedInputType === InputType.PDF_TO_SCRIPT
+              ? "Upload a PDF (up to 18 MB) to extract real content into a video script."
+              : "Fill in the details for your chosen tool."}
+          </p>
           {renderContentProvider()}
         </div>
-        
-         <div>
-            <h2 className="text-xl font-semibold text-pink-400 mb-1">
-                Step 3: Define Your {
-                  selectedInputType === InputType.REELS_CREATOR ? "Reel" :
-                  selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR ? "Video" : 
-                  selectedInputType === InputType.TEXT_TO_SONG ? "Song" : 
-                  selectedInputType === InputType.AI_PRODUCT_AD_CREATOR ? "Video Ad" :
-                  selectedInputType === InputType.PIXEL_ART_GENERATOR || selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR || selectedInputType === InputType.IMAGE_TO_PROMPT || selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR ? "Output" :
-                  "Output"} Style
-            </h2>
-            <p className="text-sm text-gray-300 mb-3">
-                {selectedInputType === InputType.REELS_CREATOR
-                    ? "Customize your Reel's art style and audio. The 9:16 vertical format is locked."
-                    : selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR 
-                    ? "Select platform presets, art style, audio, and advanced video settings."
-                    : selectedInputType === InputType.PIXEL_ART_GENERATOR || selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR || selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR
-                        ? "Style, aspect ratio, etc., are set in Step 2. This step is for general output refinement if applicable."
-                        : selectedInputType === InputType.TEXT_TO_PROMPT 
-                            ? "Language and context are key for prompts." 
-                            : selectedInputType === InputType.AI_PRODUCT_AD_CREATOR
-                                ? "Set video ratio and overall style. Ad-specific details are in Step 2."
-                                : selectedInputType === InputType.IMAGE_TO_PROMPT
-                                    ? "Target language for the generated prompt is configured in Step 2."
-                                    : "Customize the look and feel."
-                }
-            </p>
-            {renderStyleDefiner()}
+
+        <div>
+          <h2 className="text-base font-semibold text-white mb-1">
+            3. {
+              selectedInputType === InputType.REELS_CREATOR ? "Reel" :
+              selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR ? "Video" :
+              selectedInputType === InputType.TEXT_TO_SONG ? "Song" :
+              selectedInputType === InputType.AI_PRODUCT_AD_CREATOR ? "Video Ad" :
+              "Output"
+            } Style
+          </h2>
+          <p className="text-xs text-zinc-400 mb-3">
+            {selectedInputType === InputType.REELS_CREATOR
+              ? "Customize your Reel's art style and audio. The 9:16 vertical format is locked."
+              : selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR
+              ? "Select platform presets, art style, audio, and storyboard settings."
+              : selectedInputType === InputType.PIXEL_ART_GENERATOR || selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR || selectedInputType === InputType.TEXT_TO_IMAGE_GENERATOR
+              ? "Primary image options are set in Step 2."
+              : selectedInputType === InputType.TEXT_TO_PROMPT
+              ? "Language and context shape the optimized prompt."
+              : selectedInputType === InputType.AI_PRODUCT_AD_CREATOR
+              ? "Set video ratio and overall style. Ad details are in Step 2."
+              : selectedInputType === InputType.IMAGE_TO_PROMPT
+              ? "Target language for the generated prompt is configured in Step 2."
+              : "Customize the look, tone, and delivery."}
+          </p>
+          {renderStyleDefiner()}
         </div>
-        
-        {error && <div className="bg-red-900/60 border border-red-700 text-red-300 p-3 rounded-md text-sm break-words">{error}</div>}
+
+        {error && (
+          <div className="bg-rose-950/60 border border-rose-800 text-rose-200 p-3 rounded-xl text-xs break-words">
+            {error}
+          </div>
+        )}
 
 
         <div>
-          <h2 className="text-xl font-semibold text-pink-400 mb-3">Step 4: Generate</h2>
+          <h2 className="text-base font-semibold text-white mb-3">4. Generate</h2>
           <button
             onClick={handleGenerate}
             disabled={isGenerating}
-            className="w-full bg-green-500 hover:bg-green-600 disabled:bg-gray-500 text-white font-semibold py-3 px-4 rounded-lg shadow-md transition-colors flex items-center justify-center space-x-2"
+            className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-700 text-white font-semibold py-3 px-4 rounded-xl shadow-md transition-colors flex items-center justify-center space-x-2"
           >
             <SparklesIcon className="w-5 h-5" />
             <span>{isGenerating ? (generationMessage.split('...')[0] || "Generating") + '...' : generateButtonText}</span>
           </button>
+          {currentProjectId && !isGenerating && generatedItem && (
+            <p className="text-xs text-emerald-400 mt-2 text-center">Saved automatically to your Dashboard.</p>
+          )}
         </div>
       </div>
 
       {/* Right-Hand Preview Area */}
-      <div className="lg:w-2/3 bg-violet-800 p-6 rounded-lg shadow-xl flex flex-col justify-start items-center min-h-[300px] lg:min-h-0 space-y-4">
-        {generatedItem && !isGenerating && (
-          <>
-            {storyboardText && (
-                generatedItem.type === 'enhancementSuggestions' || 
-                generatedItem.type === 'prompt' || 
-                generatedItem.type === 'narrationPackage' || 
-                generatedItem.type === 'contentAnalysisReport' || 
-                (generatedItem.type === 'video' && (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR || selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR || selectedInputType === InputType.REELS_CREATOR)) || 
-                (generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR) || 
-                generatedItem.type === 'presentationPackage' || 
-                generatedItem.type === 'blogPostPackage'
-            ) && ( 
-                <div className="w-full bg-violet-900 p-3 rounded-md max-h-40 overflow-y-auto mb-2">
-                    <h4 className="text-sm font-semibold text-pink-300 mb-1">
-                        {generatedItem.type === 'enhancementSuggestions' ? 'Enhancement Suggestions:' :
-                         generatedItem.type === 'prompt' ? 'Generated Prompt:' :
-                         generatedItem.type === 'narrationPackage' ? 'Narration Package Details:' :
-                         generatedItem.type === 'contentAnalysisReport' ? 'Content Analysis Report:' : 
-                         (generatedItem.type === 'video' && selectedInputType === InputType.AI_PRODUCT_AD_CREATOR) ? 'Video Ad Prompt (for veo-3.1-fast-generate-preview):' :
-                         (generatedItem.type === 'video' && (selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR || selectedInputType === InputType.REELS_CREATOR)) ? 'Detailed Video Plan / Storyboard:' : 
-                         (generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR) ? 'Social Template Prompt (for Imagen):' :
-                         generatedItem.type === 'presentationPackage' && generatedItem.presentationPackage?.slides[0]
-                                ? `Current Slide Preview (${generatedItem.presentationPackage?.slides[0]?.title || 'Slide'}):`
-                                : generatedItem.type === 'blogPostPackage' 
-                                    ? `Blog Post (Excerpt):`
-                                    : 'Generated Content:'}
-                    </h4>
-                    <pre className="text-xs text-gray-200 whitespace-pre-wrap">
-                        { (generatedItem.type === 'video' && (selectedInputType === InputType.AI_PRODUCT_AD_CREATOR || selectedInputType === InputType.TEXT_TO_VIDEO_GENERATOR || selectedInputType === InputType.REELS_CREATOR)) 
-                            ? storyboardText 
-                            : (generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.SOCIAL_MEDIA_TEMPLATE_GENERATOR)
-                                ? storyboardText 
-                                : generatedItem.type === 'presentationPackage' && generatedItem.presentationPackage?.slides[0]
-                                    ? `Title: ${generatedItem.presentationPackage.slides[0].title}\nContent: ${generatedItem.presentationPackage.slides[0].content}\nNotes: ${generatedItem.presentationPackage.slides[0].speakerNotes}`
-                                    : generatedItem.type === 'blogPostPackage' 
-                                        ? (generatedItem.blogPostPackage?.content || storyboardText)?.substring(0, 500) + '...'
-                                        : storyboardText
-                        }
-                    </pre>
-                </div>
-            )}
-             {generatedItem.type === 'blogPostPackage' && generatedItem.blogPostPackage?.featuredImageUrl && ( 
-                <div className="w-full bg-violet-900 p-3 rounded-md space-y-2 mb-2 max-h-60 overflow-y-auto">
-                    <div>
-                        <h4 className="text-sm font-semibold text-pink-300 mb-1">Generated Featured Image:</h4>
-                        <img src={generatedItem.blogPostPackage.featuredImageUrl} alt="Blog Featured Image" className="max-w-xs max-h-32 rounded-md mx-auto" />
-                    </div>
-                </div>
-            )}
-             {generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.PIXEL_ART_GENERATOR && generatedItem.sourcePrompt && (
-              <div className="w-full bg-violet-900 p-3 rounded-md max-h-40 overflow-y-auto mb-2">
-                <h4 className="text-sm font-semibold text-pink-300 mb-1">Pixel Art Prompt (for Imagen):</h4>
-                <pre className="text-xs text-gray-200 whitespace-pre-wrap">{generatedItem.sourcePrompt}</pre>
-              </div>
-            )}
-          </>
+      <div className="flex-1 min-w-0 bg-zinc-900 border border-zinc-800 p-5 sm:p-6 rounded-2xl shadow-xl flex flex-col justify-start items-center min-h-[380px] space-y-4">
+        {generatedItem && !isGenerating && generatedItem.type === 'aiGeneratedImage' && selectedInputType === InputType.PIXEL_ART_GENERATOR && generatedItem.sourcePrompt && (
+          <div className="w-full bg-zinc-950 border border-zinc-800 p-3 rounded-xl max-h-36 overflow-y-auto">
+            <h4 className="text-xs font-semibold text-indigo-300 mb-1">Pixel Art Prompt</h4>
+            <pre className="text-xs text-zinc-300 whitespace-pre-wrap font-sans">{generatedItem.sourcePrompt}</pre>
+          </div>
         )}
 
         <div className="w-full flex-grow flex flex-col justify-center items-center">
           {generatedItem && !isGenerating ? (
-             <div className="w-full h-full"> 
-              <EditingPreviewScreen 
-                item={generatedItem} 
+            <div className="w-full h-full">
+              <EditingPreviewScreen
+                item={generatedItem}
                 onExport={() => setShowExportModal(true)}
-                onChatError={setError} 
+                onChatError={setError}
+                onUpdateResult={handleUpdateGeneratedItem}
               />
             </div>
           ) : (
