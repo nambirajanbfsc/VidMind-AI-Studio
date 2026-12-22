@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   SparklesIcon,
   SpeakerWaveIcon,
@@ -16,12 +16,17 @@ import {
   PencilIcon,
   CheckIcon,
   XMarkIcon,
+  PlusIcon,
+  TrashIcon,
+  ArrowPathIcon,
 } from './icons';
-import { GenerationResult } from '../types';
+import { GenerationResult, InputType, PresentationSlideData } from '../types';
+import { SOCIAL_PLATFORMS } from '../constants';
 import {
   exportGeneratedContent,
   generateTextContent,
   generateVoiceoverAudio,
+  parseJsonResponse,
 } from '../services/aiService';
 
 interface EditingPreviewScreenProps {
@@ -29,6 +34,7 @@ interface EditingPreviewScreenProps {
   onExport: () => void;
   onChatError: (error: string) => void;
   onUpdateResult?: (updated: GenerationResult) => void;
+  onRepurpose?: (targetTool: InputType, text: string, title?: string) => void;
 }
 
 type VoiceName = 'Puck' | 'Charon' | 'Kore' | 'Fenrir' | 'Zephyr';
@@ -109,6 +115,15 @@ const REWRITE_ACTIONS: { id: string; label: string; instruction: string }[] = [
   },
 ];
 
+const REPURPOSE_TARGETS: { tool: InputType; label: string }[] = [
+  { tool: InputType.REELS_CREATOR, label: '9:16 Reel' },
+  { tool: InputType.TEXT_TO_VIDEO_GENERATOR, label: 'Video Storyboard' },
+  { tool: InputType.AI_PRESENTATION_ASSISTANT, label: 'Slide Deck' },
+  { tool: InputType.AI_BLOG_POST_WRITER, label: 'Blog Post' },
+  { tool: InputType.VOICE_STYLE_SYNC, label: 'VoiceStyleSync' },
+  { tool: InputType.CONTENT_ANALYZER_RECOMMENDER, label: 'Analyze' },
+];
+
 const EDITABLE_TYPES = [
   'script',
   'blogPostPackage',
@@ -118,17 +133,146 @@ const EDITABLE_TYPES = [
   'prompt',
 ];
 
+const normalizeLegacyHtmlToMarkdown = (text: string): string => {
+  if (!/<\/?(p|h[1-6]|br|ul|ol|li|strong|em|b|i)\b/i.test(text)) return text;
+  return text
+    .replace(/<h1[^>]*>(.*?)<\/h1>/gi, '\n# $1\n')
+    .replace(/<h2[^>]*>(.*?)<\/h2>/gi, '\n## $1\n')
+    .replace(/<h3[^>]*>(.*?)<\/h3>/gi, '\n### $1\n')
+    .replace(/<h[4-6][^>]*>(.*?)<\/h[4-6]>/gi, '\n#### $1\n')
+    .replace(/<li[^>]*>(.*?)<\/li>/gi, '- $1\n')
+    .replace(/<(strong|b)[^>]*>(.*?)<\/(strong|b)>/gi, '**$2**')
+    .replace(/<(em|i)[^>]*>(.*?)<\/(em|i)>/gi, '*$2*')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+};
+
+const renderInlineBold = (line: string): React.ReactNode[] => {
+  const parts = line.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) =>
+    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
+      <strong key={idx} className="font-semibold text-white">
+        {part.slice(2, -2)}
+      </strong>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
+};
+
+const SafeMarkdownView: React.FC<{ content: string }> = ({ content }) => {
+  const normalized = normalizeLegacyHtmlToMarkdown(content);
+  const lines = normalized.split('\n');
+  const blocks: React.ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = (keyBase: string) => {
+    if (listItems.length === 0) return;
+    blocks.push(
+      <ul key={`ul-${keyBase}`} className="list-disc pl-5 space-y-1 text-sm text-zinc-200">
+        {listItems.map((item, i) => (
+          <li key={i} className="leading-relaxed">
+            {renderInlineBold(item)}
+          </li>
+        ))}
+      </ul>
+    );
+    listItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList(String(idx));
+      return;
+    }
+    if (line.startsWith('### ')) {
+      flushList(String(idx));
+      blocks.push(
+        <h4 key={idx} className="text-sm font-semibold text-indigo-300 pt-2">
+          {renderInlineBold(line.slice(4))}
+        </h4>
+      );
+      return;
+    }
+    if (line.startsWith('## ')) {
+      flushList(String(idx));
+      blocks.push(
+        <h3 key={idx} className="text-base font-semibold text-white pt-3">
+          {renderInlineBold(line.slice(3))}
+        </h3>
+      );
+      return;
+    }
+    if (line.startsWith('# ')) {
+      flushList(String(idx));
+      blocks.push(
+        <h2 key={idx} className="text-lg font-bold text-white pt-2">
+          {renderInlineBold(line.slice(2))}
+        </h2>
+      );
+      return;
+    }
+    if (line.startsWith('- ') || line.startsWith('* ')) {
+      listItems.push(line.slice(2));
+      return;
+    }
+    flushList(String(idx));
+    blocks.push(
+      <p key={idx} className="text-sm text-zinc-200 leading-relaxed">
+        {renderInlineBold(line)}
+      </p>
+    );
+  });
+  flushList('end');
+
+  return <div className="space-y-2.5">{blocks}</div>;
+};
+
+const computeTextStats = (text: string) => {
+  const cleaned = text.replace(/<[^>]+>/g, ' ').replace(/[#*`>]/g, ' ').trim();
+  const words = cleaned ? cleaned.split(/\s+/).length : 0;
+  const totalSec = Math.round((words / 140) * 60);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  const durationLabel =
+    words === 0 ? '0s' : mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+  return { words, chars: cleaned.length, durationLabel };
+};
+
 const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
   item,
   onExport,
   onChatError,
   onUpdateResult,
+  onRepurpose,
 }) => {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [isRewriting, setIsRewriting] = useState<string | null>(null);
 
+  // Slide editing state
+  const [editingSlideIdx, setEditingSlideIdx] = useState<number | null>(null);
+  const [slideDraft, setSlideDraft] = useState<PresentationSlideData | null>(null);
+
+  // Narration package editing state
+  const [editingNarrationField, setEditingNarrationField] = useState<
+    'voiceStylePrompt' | 'originalScript' | 'translatedScript' | null
+  >(null);
+  const [narrationDraft, setNarrationDraft] = useState('');
+
+  // Inline social post drafter
+  const [socialPlatform, setSocialPlatform] = useState(SOCIAL_PLATFORMS[0]);
+  const [socialDraft, setSocialDraft] = useState<{ post: string; hashtags: string[] } | null>(
+    null
+  );
+  const [isDraftingSocial, setIsDraftingSocial] = useState(false);
+
+  // Voiceover state
   const [ttsAudioUrl, setTtsAudioUrl] = useState<string | null>(null);
   const [isGeneratingTts, setIsGeneratingTts] = useState(false);
   const [ttsError, setTtsError] = useState<string | null>(null);
@@ -148,6 +292,11 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
     setTtsError(null);
     setIsEditing(false);
     setDraftText('');
+    setEditingSlideIdx(null);
+    setSlideDraft(null);
+    setEditingNarrationField(null);
+    setNarrationDraft('');
+    setSocialDraft(null);
   }, [item.title, item.type]);
 
   useEffect(() => {
@@ -176,7 +325,9 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
       case 'script':
         return getScriptContent() || '';
       case 'blogPostPackage':
-        return item.blogPostPackage?.content || item.description || '';
+        return normalizeLegacyHtmlToMarkdown(
+          item.blogPostPackage?.content || item.description || ''
+        );
       case 'contentAnalysisReport':
         return item.analysisContent || item.description || '';
       case 'song':
@@ -188,6 +339,34 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
         return '';
     }
   };
+
+  const getRepurposeSourceText = (): string => {
+    if (EDITABLE_TYPES.includes(item.type)) return isEditing ? draftText : getEditableText();
+    if (item.type === 'presentationPackage' && item.presentationPackage?.slides) {
+      return item.presentationPackage.slides
+        .map((s) => `${s.title}\n${s.content}\n${s.speakerNotes}`)
+        .join('\n\n');
+    }
+    if (item.type === 'narrationPackage') {
+      return item.translatedScript || item.originalScript || item.description || '';
+    }
+    return item.storyboard || item.description || item.sourcePrompt || '';
+  };
+
+  const statsSourceText = useMemo(() => {
+    if (EDITABLE_TYPES.includes(item.type)) return isEditing ? draftText : getEditableText();
+    if (item.type === 'presentationPackage' && item.presentationPackage?.slides) {
+      return item.presentationPackage.slides
+        .map((s) => `${s.title} ${s.content} ${s.speakerNotes}`)
+        .join(' ');
+    }
+    if (item.type === 'narrationPackage') {
+      return item.translatedScript || item.originalScript || '';
+    }
+    return '';
+  }, [item, isEditing, draftText]);
+
+  const textStats = useMemo(() => computeTextStats(statsSourceText), [statsSourceText]);
 
   const applyUpdatedText = (newText: string, feedback: string) => {
     let updated: GenerationResult = { ...item };
@@ -241,6 +420,74 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
     showToast(feedback);
   };
 
+  const handleSaveSlide = () => {
+    if (editingSlideIdx === null || !slideDraft || !item.presentationPackage) return;
+    const nextSlides = item.presentationPackage.slides.map((s, idx) =>
+      idx === editingSlideIdx ? { ...slideDraft } : s
+    );
+    onUpdateResult?.({
+      ...item,
+      presentationPackage: {
+        ...item.presentationPackage,
+        slides: nextSlides,
+      },
+    });
+    setEditingSlideIdx(null);
+    setSlideDraft(null);
+    showToast(`Slide ${slideDraft.slideNumber} saved.`);
+  };
+
+  const handleAddSlide = () => {
+    if (!item.presentationPackage) return;
+    const nextNumber = item.presentationPackage.slides.length + 1;
+    const newSlide: PresentationSlideData = {
+      slideNumber: nextNumber,
+      title: 'New Slide',
+      content: 'Add key talking points here.',
+      speakerNotes: '',
+    };
+    const nextSlides = [...item.presentationPackage.slides, newSlide];
+    onUpdateResult?.({
+      ...item,
+      presentationPackage: {
+        ...item.presentationPackage,
+        slides: nextSlides,
+      },
+    });
+    setEditingSlideIdx(nextSlides.length - 1);
+    setSlideDraft(newSlide);
+  };
+
+  const handleDeleteSlide = (idxToDelete: number) => {
+    if (!item.presentationPackage || item.presentationPackage.slides.length <= 1) return;
+    const nextSlides = item.presentationPackage.slides
+      .filter((_, idx) => idx !== idxToDelete)
+      .map((s, i) => ({ ...s, slideNumber: i + 1 }));
+    onUpdateResult?.({
+      ...item,
+      presentationPackage: {
+        ...item.presentationPackage,
+        slides: nextSlides,
+      },
+    });
+    if (editingSlideIdx === idxToDelete) {
+      setEditingSlideIdx(null);
+      setSlideDraft(null);
+    }
+    showToast('Slide removed.');
+  };
+
+  const handleSaveNarrationField = () => {
+    if (!editingNarrationField) return;
+    onUpdateResult?.({
+      ...item,
+      [editingNarrationField]: narrationDraft,
+    });
+    setEditingNarrationField(null);
+    setNarrationDraft('');
+    showToast('Narration field saved.');
+  };
+
   const handleStartEdit = () => {
     setDraftText(getEditableText());
     setIsEditing(true);
@@ -283,8 +530,43 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
     }
   };
 
+  const handleDraftSocialPost = async () => {
+    const source = getRepurposeSourceText().slice(0, 1200);
+    if (!source.trim()) return;
+    setIsDraftingSocial(true);
+    try {
+      const responseText = await generateTextContent(
+        `Write a compelling social media post for ${socialPlatform} promoting this content titled "${getTitle()}".
+Include 3-5 relevant hashtags.
+Return ONLY valid JSON: {"post": "string", "hashtags": ["#tag1", "#tag2"]}.
+
+Content:
+${source}`,
+        'You are a social media copywriter. Return ONLY valid JSON.',
+        null,
+        'application/json'
+      );
+      const parsed = parseJsonResponse<{ post: string; hashtags: string[] }>(responseText);
+      if (parsed?.post) {
+        setSocialDraft({
+          post: parsed.post,
+          hashtags: Array.isArray(parsed.hashtags)
+            ? parsed.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`))
+            : [],
+        });
+      } else {
+        showToast('Could not parse social post draft.');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to draft social post.';
+      showToast(msg);
+    } finally {
+      setIsDraftingSocial(false);
+    }
+  };
+
   const handleGenerateVoiceover = async (textToSpeak: string | undefined) => {
-    const cleaned = textToSpeak?.replace(/<[^>]+>/g, ' ').trim();
+    const cleaned = textToSpeak?.replace(/<[^>]+>/g, ' ').replace(/[#*`]/g, '').trim();
     if (!cleaned) {
       setTtsError('No text available to convert to voiceover audio.');
       return;
@@ -449,7 +731,9 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
       : item.type === 'blogPostPackage'
       ? isEditing
         ? draftText
-        : item.blogPostPackage?.content || item.description
+        : normalizeLegacyHtmlToMarkdown(
+            item.blogPostPackage?.content || item.description || ''
+          )
       : item.type === 'enhancementSuggestions'
       ? isEditing
         ? draftText
@@ -471,6 +755,8 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
         'enhancementSuggestions',
       ].includes(item.type)
   );
+
+  const canRepurpose = Boolean(onRepurpose && getRepurposeSourceText().trim());
 
   const renderEditableToolbar = (copyLabel: string) => {
     const currentText = isEditing ? draftText : getEditableText();
@@ -558,7 +844,7 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
     );
   };
 
-  const renderEditableBody = (placeholder: string) => {
+  const renderEditableBody = (placeholder: string, isMarkdown = false) => {
     if (isEditing) {
       return (
         <textarea
@@ -570,35 +856,122 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
         />
       );
     }
+    const content = getEditableText() || placeholder;
+    if (isMarkdown) {
+      return <SafeMarkdownView content={content} />;
+    }
     return (
       <pre className="text-sm text-zinc-200 whitespace-pre-wrap font-sans leading-relaxed">
-        {getEditableText() || placeholder}
+        {content}
       </pre>
+    );
+  };
+
+  const renderNarrationFieldCard = (
+    field: 'voiceStylePrompt' | 'originalScript' | 'translatedScript',
+    label: string,
+    value: string | undefined,
+    maxHeightClass: string
+  ) => {
+    const isFieldEditing = editingNarrationField === field;
+    return (
+      <div className="bg-zinc-900 border border-zinc-800 p-3.5 rounded-xl space-y-2">
+        <div className="flex justify-between items-center gap-2">
+          <h4 className="text-xs font-semibold text-zinc-300">{label}</h4>
+          <div className="flex items-center gap-1.5">
+            {isFieldEditing ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleSaveNarrationField}
+                  className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-md flex items-center gap-1"
+                >
+                  <CheckIcon className="w-3 h-3" />
+                  <span>Save</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingNarrationField(null)}
+                  className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2 py-1 rounded-md"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                {onUpdateResult && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingNarrationField(field);
+                      setNarrationDraft(value || '');
+                    }}
+                    className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2 py-1 rounded-md"
+                  >
+                    Edit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleCopy(value, label)}
+                  className="text-xs bg-zinc-800 hover:bg-zinc-700 text-white px-2.5 py-1 rounded-md"
+                >
+                  Copy
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        {isFieldEditing ? (
+          <textarea
+            value={narrationDraft}
+            onChange={(e) => setNarrationDraft(e.target.value)}
+            rows={5}
+            className="w-full bg-zinc-950 border border-indigo-500/70 rounded-lg p-2.5 text-xs text-zinc-100 font-sans leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        ) : (
+          <pre
+            className={`text-xs text-zinc-200 whitespace-pre-wrap font-sans ${maxHeightClass} overflow-y-auto`}
+          >
+            {value || 'Not available.'}
+          </pre>
+        )}
+      </div>
     );
   };
 
   return (
     <div className="w-full h-full flex flex-col bg-zinc-950/60 border border-zinc-800 rounded-xl overflow-hidden">
-      <div className="p-4 border-b border-zinc-800 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <ItemIcon className="w-5 h-5 text-indigo-400 shrink-0" />
-          <h2 className="text-base sm:text-lg font-semibold text-white truncate">
-            {getTitle()}
-          </h2>
+      <div className="p-4 border-b border-zinc-800 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ItemIcon className="w-5 h-5 text-indigo-400 shrink-0" />
+            <h2 className="text-base sm:text-lg font-semibold text-white truncate">
+              {getTitle()}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {showExportButton && (
+              <button
+                type="button"
+                onClick={onExport}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5"
+              >
+                <ArrowDownTrayIcon className="w-4 h-4" />
+                <span>Export</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {showExportButton && (
-            <button
-              type="button"
-              onClick={onExport}
-              className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5"
-            >
-              <ArrowDownTrayIcon className="w-4 h-4" />
-              <span>Export</span>
-            </button>
-          )}
-        </div>
+        {textStats.words > 0 && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-400">
+            <span>{textStats.words.toLocaleString()} words</span>
+            <span>{textStats.chars.toLocaleString()} chars</span>
+            <span>Est. speaking time: ~{textStats.durationLabel}</span>
+          </div>
+        )}
       </div>
 
       <div className="flex-grow p-4 space-y-4 overflow-y-auto">
@@ -622,7 +995,7 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
                 className="w-full max-w-md mx-auto aspect-video object-contain rounded-lg bg-black"
               />
             )}
-            {renderEditableBody('No content available.')}
+            {renderEditableBody('No content available.', item.type === 'blogPostPackage')}
           </div>
         )}
 
@@ -696,115 +1069,266 @@ const EditingPreviewScreen: React.FC<EditingPreviewScreenProps> = ({
                 />
               </div>
             )}
-            <div className="bg-zinc-900 border border-zinc-800 p-3.5 rounded-xl">
-              <div className="flex justify-between items-center mb-1.5">
-                <h4 className="text-xs font-semibold text-zinc-300">Voice Style Prompt</h4>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(item.voiceStylePrompt, 'Voice Prompt')}
-                  className="text-xs bg-zinc-800 hover:bg-zinc-700 text-white px-2.5 py-1 rounded-md"
-                >
-                  Copy
-                </button>
-              </div>
-              <pre className="text-xs text-zinc-300 whitespace-pre-wrap font-sans max-h-24 overflow-y-auto">
-                {item.voiceStylePrompt || 'Not available.'}
-              </pre>
-            </div>
-            <div className="bg-zinc-900 border border-zinc-800 p-3.5 rounded-xl">
-              <div className="flex justify-between items-center mb-1.5">
-                <h4 className="text-xs font-semibold text-zinc-300">Original Script</h4>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(item.originalScript, 'Original Script')}
-                  className="text-xs bg-zinc-800 hover:bg-zinc-700 text-white px-2.5 py-1 rounded-md"
-                >
-                  Copy
-                </button>
-              </div>
-              <pre className="text-xs text-zinc-200 whitespace-pre-wrap font-sans max-h-36 overflow-y-auto">
-                {item.originalScript || 'Not available.'}
-              </pre>
-            </div>
-            {item.translatedScript && (
-              <div className="bg-zinc-900 border border-zinc-800 p-3.5 rounded-xl">
-                <div className="flex justify-between items-center mb-1.5">
-                  <h4 className="text-xs font-semibold text-zinc-300">Translated Script</h4>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(item.translatedScript, 'Translated Script')}
-                    className="text-xs bg-zinc-800 hover:bg-zinc-700 text-white px-2.5 py-1 rounded-md"
-                  >
-                    Copy
-                  </button>
-                </div>
-                <pre className="text-xs text-zinc-200 whitespace-pre-wrap font-sans max-h-36 overflow-y-auto">
-                  {item.translatedScript}
-                </pre>
-              </div>
+            {renderNarrationFieldCard(
+              'voiceStylePrompt',
+              'Voice Style Prompt',
+              item.voiceStylePrompt,
+              'max-h-28'
             )}
+            {renderNarrationFieldCard(
+              'originalScript',
+              'Original Script',
+              item.originalScript,
+              'max-h-40'
+            )}
+            {(item.translatedScript !== undefined && item.translatedScript !== '') &&
+              renderNarrationFieldCard(
+                'translatedScript',
+                'Translated Script',
+                item.translatedScript,
+                'max-h-40'
+              )}
           </div>
         )}
 
         {item.type === 'presentationPackage' && item.presentationPackage?.slides && (
           <div className="space-y-3">
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  handleDownloadFile(buildPresentationMarkdown(), getTitle(), 'md')
-                }
-                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs px-3 py-1.5 rounded-lg flex items-center gap-1.5"
-              >
-                <ArrowDownTrayIcon className="w-3.5 h-3.5" />
-                <span>Download Deck (.md)</span>
-              </button>
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <span className="text-xs text-zinc-400">
+                {item.presentationPackage.slides.length} slides
+              </span>
+              <div className="flex items-center gap-2">
+                {onUpdateResult && (
+                  <button
+                    type="button"
+                    onClick={handleAddSlide}
+                    className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+                  >
+                    <PlusIcon className="w-3.5 h-3.5" />
+                    <span>Add Slide</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDownloadFile(buildPresentationMarkdown(), getTitle(), 'md')
+                  }
+                  className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+                >
+                  <ArrowDownTrayIcon className="w-3.5 h-3.5" />
+                  <span>Download Deck (.md)</span>
+                </button>
+              </div>
             </div>
-            {item.presentationPackage.slides.map((slide, index) => (
-              <div
-                key={index}
-                className="bg-zinc-900 border border-zinc-800 p-4 rounded-xl space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-sm font-semibold text-white">
-                    Slide {slide.slideNumber}: {slide.title}
-                  </h4>
+            {item.presentationPackage.slides.map((slide, index) => {
+              const isSlideEditing = editingSlideIdx === index && slideDraft;
+              return (
+                <div
+                  key={index}
+                  className="bg-zinc-900 border border-zinc-800 p-4 rounded-xl space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    {isSlideEditing ? (
+                      <input
+                        type="text"
+                        value={slideDraft.title}
+                        onChange={(e) =>
+                          setSlideDraft({ ...slideDraft, title: e.target.value })
+                        }
+                        className="flex-1 bg-zinc-950 border border-indigo-500/70 rounded-md px-2.5 py-1 text-sm font-semibold text-white focus:outline-none"
+                      />
+                    ) : (
+                      <h4 className="text-sm font-semibold text-white">
+                        Slide {slide.slideNumber}: {slide.title}
+                      </h4>
+                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isSlideEditing ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleSaveSlide}
+                            className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-md flex items-center gap-1"
+                          >
+                            <CheckIcon className="w-3 h-3" />
+                            <span>Save</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSlideIdx(null);
+                              setSlideDraft(null);
+                            }}
+                            className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2 py-1 rounded-md"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {onUpdateResult && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingSlideIdx(index);
+                                setSlideDraft({ ...slide });
+                              }}
+                              className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-100 px-2.5 py-1 rounded-md"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopy(
+                                `${slide.title}\n\n${slide.content}\n\nNotes: ${slide.speakerNotes}`,
+                                `Slide ${slide.slideNumber}`
+                              )
+                            }
+                            className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-100 px-2.5 py-1 rounded-md"
+                          >
+                            Copy
+                          </button>
+                          {onUpdateResult &&
+                            item.presentationPackage!.slides.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSlide(index)}
+                                className="p-1 text-zinc-400 hover:text-rose-400 rounded-md hover:bg-zinc-800"
+                                title="Delete slide"
+                              >
+                                <TrashIcon className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {slide.conceptImageUrl && (
+                    <img
+                      src={slide.conceptImageUrl}
+                      alt={`Concept for ${slide.title}`}
+                      className="w-full max-w-sm aspect-video object-contain rounded-lg bg-black"
+                    />
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-lg">
+                      <div className="text-xs font-medium text-zinc-400 mb-1">
+                        Slide Content
+                      </div>
+                      {isSlideEditing ? (
+                        <textarea
+                          value={slideDraft.content}
+                          onChange={(e) =>
+                            setSlideDraft({ ...slideDraft, content: e.target.value })
+                          }
+                          rows={5}
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-md p-2 text-xs text-zinc-100 font-sans focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      ) : (
+                        <pre className="text-xs text-zinc-200 whitespace-pre-wrap font-sans">
+                          {slide.content || 'No content.'}
+                        </pre>
+                      )}
+                    </div>
+                    <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-lg">
+                      <div className="text-xs font-medium text-zinc-400 mb-1">
+                        Speaker Notes
+                      </div>
+                      {isSlideEditing ? (
+                        <textarea
+                          value={slideDraft.speakerNotes}
+                          onChange={(e) =>
+                            setSlideDraft({ ...slideDraft, speakerNotes: e.target.value })
+                          }
+                          rows={5}
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-md p-2 text-xs text-zinc-100 font-sans focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      ) : (
+                        <pre className="text-xs text-zinc-300 whitespace-pre-wrap font-sans">
+                          {slide.speakerNotes || 'No notes.'}
+                        </pre>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {canRepurpose && (
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <ArrowPathIcon className="w-4 h-4 text-indigo-400" />
+              <h4 className="text-xs font-semibold text-white">Repurpose in Another Tool</h4>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {REPURPOSE_TARGETS.map((target) => (
+                <button
+                  key={target.tool}
+                  type="button"
+                  onClick={() =>
+                    onRepurpose?.(target.tool, getRepurposeSourceText(), getTitle())
+                  }
+                  className="text-xs bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 hover:border-indigo-500/70 text-zinc-200 px-3 py-1.5 rounded-lg transition-colors"
+                >
+                  &rarr; {target.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-zinc-800 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-zinc-300">Quick Social Post:</span>
+                <select
+                  value={socialPlatform}
+                  onChange={(e) => setSocialPlatform(e.target.value)}
+                  className="bg-zinc-950 border border-zinc-700 text-xs text-zinc-100 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  {SOCIAL_PLATFORMS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={isDraftingSocial}
+                  onClick={handleDraftSocialPost}
+                  className="text-xs bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors"
+                >
+                  <SparklesIcon className="w-3.5 h-3.5" />
+                  <span>{isDraftingSocial ? 'Drafting...' : 'Draft Caption'}</span>
+                </button>
+              </div>
+              {socialDraft && (
+                <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-lg space-y-2">
+                  <p className="text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                    {socialDraft.post}
+                  </p>
+                  {socialDraft.hashtags.length > 0 && (
+                    <p className="text-xs text-indigo-300">
+                      {socialDraft.hashtags.join(' ')}
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
                       handleCopy(
-                        `${slide.title}\n\n${slide.content}\n\nNotes: ${slide.speakerNotes}`,
-                        `Slide ${slide.slideNumber}`
+                        `${socialDraft.post}\n\n${socialDraft.hashtags.join(' ')}`.trim(),
+                        'Social Post'
                       )
                     }
-                    className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-100 px-2.5 py-1 rounded-md"
+                    className="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-white px-2.5 py-1 rounded-md flex items-center gap-1"
                   >
-                    Copy Slide
+                    <DocumentDuplicateIcon className="w-3 h-3" />
+                    <span>Copy Post</span>
                   </button>
                 </div>
-                {slide.conceptImageUrl && (
-                  <img
-                    src={slide.conceptImageUrl}
-                    alt={`Concept for ${slide.title}`}
-                    className="w-full max-w-sm aspect-video object-contain rounded-lg bg-black"
-                  />
-                )}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-lg">
-                    <div className="text-xs font-medium text-zinc-400 mb-1">Slide Content</div>
-                    <pre className="text-xs text-zinc-200 whitespace-pre-wrap font-sans">
-                      {slide.content || 'No content.'}
-                    </pre>
-                  </div>
-                  <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-lg">
-                    <div className="text-xs font-medium text-zinc-400 mb-1">Speaker Notes</div>
-                    <pre className="text-xs text-zinc-300 whitespace-pre-wrap font-sans">
-                      {slide.speakerNotes || 'No notes.'}
-                    </pre>
-                  </div>
-                </div>
-              </div>
-            ))}
+              )}
+            </div>
           </div>
         )}
 

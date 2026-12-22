@@ -14,7 +14,17 @@ const VoiceStyleSyncForm: React.FC<VoiceStyleSyncFormProps> = ({ data, onChange 
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (event.target.files && event.target.files[0]) {
-      onChange({ ...data, voiceSampleFile: event.target.files[0] });
+      const file = event.target.files[0];
+      if (!file.type.startsWith('audio/')) {
+        setUploadError("Please upload a valid audio file (e.g., MP3, WAV, M4A).");
+        return;
+      }
+      if (file.size > 18 * 1024 * 1024) {
+        setUploadError("Audio sample exceeds the 18 MB limit. Please upload a shorter clip.");
+        return;
+      }
+      setUploadError(null);
+      onChange({ ...data, voiceSampleFile: file });
     }
   };
 
@@ -58,20 +68,20 @@ const VoiceStyleSyncForm: React.FC<VoiceStyleSyncFormProps> = ({ data, onChange 
         <p className="text-xs text-rose-300 bg-rose-950/50 border border-rose-900 px-3 py-2 rounded-lg">{uploadError}</p>
       )}
       <div>
-        <label className="block text-sm font-medium text-zinc-200 mb-1">Upload Voice Sample (Optional, Simulated)</label>
+        <label className="block text-sm font-medium text-zinc-200 mb-1">Upload Voice Reference Sample (Optional)</label>
         <label
           htmlFor="voice-sample-upload"
           onDrop={handleDrop}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           className={`flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer transition-colors
-                        ${dragOver ? 'border-indigo-500 bg-indigo-950/40' : 'border-zinc-700 hover:border-zinc-700 bg-zinc-950 hover:bg-zinc-800/80'}`}
+                        ${dragOver ? 'border-indigo-500 bg-indigo-950/40' : 'border-zinc-700 hover:border-indigo-500/70 bg-zinc-950 hover:bg-zinc-800/80'}`}
         >
           <UploadIcon className={`w-8 h-8 mb-2 ${dragOver ? 'text-indigo-400' : 'text-zinc-400'}`} />
           <p className={`text-sm ${dragOver ? 'text-indigo-300' : 'text-zinc-300'}`}>
             <span className="font-semibold">Click to upload audio</span> or drag & drop
           </p>
-          <p className="text-xs text-zinc-400">MP3, WAV, etc. (Analysis is simulated)</p>
+          <p className="text-xs text-zinc-400">MP3, WAV, M4A up to 18 MB (analyzed with Gemini Audio)</p>
           <input id="voice-sample-upload" type="file" accept="audio/*" className="hidden" onChange={handleFileChange} />
         </label>
         {data.voiceSampleFile && (
@@ -123,13 +133,13 @@ const VoiceStyleSyncForm: React.FC<VoiceStyleSyncFormProps> = ({ data, onChange 
       </div>
 
       <div>
-        <label htmlFor="customVoiceStylePrompt" className="block text-sm font-medium text-zinc-200 mb-1">Custom Voice Style Prompt (Overrides Sample Analysis)</label>
+        <label htmlFor="customVoiceStylePrompt" className="block text-sm font-medium text-zinc-200 mb-1">Custom Voice Style Prompt (Optional — blank uses analyzed audio)</label>
         <textarea
           id="customVoiceStylePrompt"
           rows={4}
           value={data.customVoiceStylePrompt}
           onChange={(e) => handleChange('customVoiceStylePrompt', e.target.value)}
-          placeholder="e.g., Use a warm, confident Indian female voice..."
+          placeholder="Leave blank when uploading an audio sample to auto-detect tone, pace, warmth, and energy..."
           className="w-full bg-zinc-950 border border-zinc-700 text-white py-2 px-3 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
         />
       </div>
@@ -143,11 +153,11 @@ const VoiceStyleSyncForm: React.FC<VoiceStyleSyncFormProps> = ({ data, onChange 
           className="h-4 w-4 text-indigo-500 border-zinc-700 rounded bg-zinc-950 focus:ring-indigo-500 focus:ring-offset-zinc-900"
         />
         <label htmlFor="generateConceptImage" className="ml-2 text-sm text-zinc-300">
-          Generate Concept Image for Video
+          Generate Concept Image (requires paid key)
         </label>
       </div>
 
-      <p className="mt-1 text-xs text-zinc-400">AI will attempt to match the voice style (from sample or prompt) and translate the script. A concept image can also be generated.</p>
+      <p className="mt-1 text-xs text-zinc-400">Gemini analyzes your uploaded voice sample for pacing, warmth, pitch, and delivery style, then translates your script if needed.</p>
     </div>
   );
 };

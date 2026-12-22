@@ -13,24 +13,45 @@ import {
   XMarkIcon,
   ArrowDownTrayIcon,
   UploadIcon,
+  StarIcon,
+  Square2StackIcon,
 } from './icons';
 import { InputType, SavedProject } from '../types';
+import { TOOL_CATEGORIES } from '../constants';
 import {
   deleteProject,
+  deleteProjects,
+  duplicateProject,
   exportProjectsAsJson,
   formatRelativeTime,
   getSavedProjects,
   importProjectsFromJson,
   renameProject,
+  togglePinProject,
 } from '../services/projectStorage';
+
+type SortMode = 'newest' | 'oldest' | 'title';
+
+const FILTER_TABS = [
+  { id: 'all', label: 'All' },
+  { id: 'pinned', label: 'Pinned' },
+  ...TOOL_CATEGORIES.map((c) => ({
+    id: c.id,
+    label: c.label.replace(' (Paid Key)', ''),
+  })),
+];
 
 const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<string>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('newest');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [backupNotice, setBackupNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -56,7 +77,10 @@ const Dashboard: React.FC = () => {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showBackupNotice('ok', `Exported ${projects.length} project${projects.length === 1 ? '' : 's'} to JSON.`);
+      showBackupNotice(
+        'ok',
+        `Exported ${projects.length} project${projects.length === 1 ? '' : 's'} to JSON.`
+      );
     } catch (err) {
       showBackupNotice('err', err instanceof Error ? err.message : 'Failed to export backup.');
     }
@@ -81,14 +105,27 @@ const Dashboard: React.FC = () => {
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter(
-      (p) =>
+    const category = TOOL_CATEGORIES.find((c) => c.id === activeFilter);
+
+    const list = projects.filter((p) => {
+      if (activeFilter === 'pinned' && !p.pinned) return false;
+      if (category && !category.tools.includes(p.inputType)) return false;
+      if (!q) return true;
+      return (
         p.title.toLowerCase().includes(q) ||
         p.inputType.toLowerCase().includes(q) ||
         p.snippet.toLowerCase().includes(q)
-    );
-  }, [projects, searchQuery]);
+      );
+    });
+
+    return [...list].sort((a, b) => {
+      const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      if (sortMode === 'oldest') return a.updatedAt - b.updatedAt;
+      if (sortMode === 'title') return a.title.localeCompare(b.title);
+      return b.updatedAt - a.updatedAt;
+    });
+  }, [projects, searchQuery, activeFilter, sortMode]);
 
   const handleOpenProject = (project: SavedProject) => {
     navigate('/create', { state: { savedProject: project } });
@@ -110,7 +147,32 @@ const Dashboard: React.FC = () => {
 
   const handleDelete = (id: string) => {
     setProjects(deleteProject(id));
+    setSelectedIds((prev) => prev.filter((item) => item !== id));
     setConfirmDeleteId(null);
+  };
+
+  const handleTogglePin = (id: string) => {
+    setProjects(togglePinProject(id));
+  };
+
+  const handleDuplicate = (id: string) => {
+    setProjects(duplicateProject(id));
+    showBackupNotice('ok', 'Project duplicated.');
+  };
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+    setConfirmBulkDelete(false);
+  };
+
+  const handleBulkDelete = () => {
+    const count = selectedIds.length;
+    setProjects(deleteProjects(selectedIds));
+    setSelectedIds([]);
+    setConfirmBulkDelete(false);
+    showBackupNotice('ok', `Deleted ${count} project${count === 1 ? '' : 's'}.`);
   };
 
   const quickTools = [
@@ -140,6 +202,8 @@ const Dashboard: React.FC = () => {
     },
   ];
 
+  const pinnedCount = projects.filter((p) => p.pinned).length;
+
   return (
     <div className="space-y-8">
       <section className="bg-zinc-900 border border-zinc-800 p-6 sm:p-8 rounded-2xl shadow-xl">
@@ -166,7 +230,11 @@ const Dashboard: React.FC = () => {
             <button
               key={tool.label}
               type="button"
-              onClick={() => navigate('/create', { state: { savedProject: undefined, initialTool: tool.type } })}
+              onClick={() =>
+                navigate('/create', {
+                  state: { savedProject: undefined, initialTool: tool.type },
+                })
+              }
               className="text-left p-4 rounded-xl bg-zinc-950/70 border border-zinc-800 hover:border-indigo-500/70 hover:bg-zinc-950 transition-colors flex items-start gap-3"
             >
               <span className="w-9 h-9 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
@@ -184,17 +252,34 @@ const Dashboard: React.FC = () => {
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <h2 className="text-xl font-semibold text-white">
-            Saved Projects {projects.length > 0 && <span className="text-zinc-500 font-normal text-base">({projects.length})</span>}
+            Saved Projects{' '}
+            {projects.length > 0 && (
+              <span className="text-zinc-500 font-normal text-base">
+                ({projects.length})
+              </span>
+            )}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             {projects.length > 0 && (
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search projects..."
-                className="w-full sm:w-56 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+              <>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search projects..."
+                  className="w-full sm:w-52 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <select
+                  value={sortMode}
+                  onChange={(e) => setSortMode(e.target.value as SortMode)}
+                  className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-2 text-xs text-zinc-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  aria-label="Sort projects"
+                >
+                  <option value="newest">Newest</option>
+                  <option value="oldest">Oldest</option>
+                  <option value="title">Title A–Z</option>
+                </select>
+              </>
             )}
             <input
               ref={importInputRef}
@@ -223,6 +308,78 @@ const Dashboard: React.FC = () => {
             )}
           </div>
         </div>
+
+        {projects.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {FILTER_TABS.map((tab) => {
+                const isActive = activeFilter === tab.id;
+                const label =
+                  tab.id === 'pinned' && pinnedCount > 0
+                    ? `${tab.label} (${pinnedCount})`
+                    : tab.label;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveFilter(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
+                      isActive
+                        ? 'bg-indigo-600/20 border-indigo-500 text-indigo-200'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedIds.length > 0 && (
+              <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1.5">
+                <span className="text-xs text-zinc-300">
+                  {selectedIds.length} selected
+                </span>
+                {confirmBulkDelete ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleBulkDelete}
+                      className="text-xs bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1 rounded-md font-medium"
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmBulkDelete(false)}
+                      className="text-xs text-zinc-400 hover:text-white px-2 py-1"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmBulkDelete(true)}
+                      className="text-xs text-rose-400 hover:text-rose-300 font-medium"
+                    >
+                      Delete Selected
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds([])}
+                      className="text-xs text-zinc-400 hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {backupNotice && (
           <div
             className={`text-xs px-3 py-2 rounded-lg border ${
@@ -237,128 +394,177 @@ const Dashboard: React.FC = () => {
 
         {filteredProjects.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {filteredProjects.map((project) => (
-              <div
-                key={project.id}
-                className="bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-xl p-4 flex flex-col justify-between gap-4 transition-colors"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
-                    <span className="truncate font-medium text-indigo-300">{project.inputType}</span>
-                    <span className="shrink-0">{formatRelativeTime(project.updatedAt)}</span>
+            {filteredProjects.map((project) => {
+              const isSelected = selectedIds.includes(project.id);
+              return (
+                <div
+                  key={project.id}
+                  className={`bg-zinc-900 border rounded-xl p-4 flex flex-col justify-between gap-4 transition-colors ${
+                    isSelected
+                      ? 'border-indigo-500'
+                      : project.pinned
+                      ? 'border-amber-500/40'
+                      : 'border-zinc-800 hover:border-zinc-700'
+                  }`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleSelect(project.id)}
+                          aria-label={`Select ${project.title}`}
+                          className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-950 text-indigo-500 focus:ring-indigo-500 shrink-0"
+                        />
+                        <span className="truncate font-medium text-indigo-300">
+                          {project.inputType}
+                        </span>
+                      </div>
+                      <span className="shrink-0">
+                        {formatRelativeTime(project.updatedAt)}
+                      </span>
+                    </div>
+
+                    {editingId === project.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={editingTitle}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveRename(project.id);
+                            if (e.key === 'Escape') setEditingId(null);
+                          }}
+                          autoFocus
+                          className="flex-1 bg-zinc-950 border border-indigo-500 rounded-md px-2 py-1 text-sm text-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveRename(project.id)}
+                          className="p-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white"
+                          aria-label="Save name"
+                        >
+                          <CheckIcon className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="p-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
+                          aria-label="Cancel rename"
+                        >
+                          <XMarkIcon className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenProject(project)}
+                        className="text-left text-base font-semibold text-white hover:text-indigo-300 transition-colors line-clamp-1 w-full"
+                      >
+                        {project.title}
+                      </button>
+                    )}
+
+                    {project.snippet && (
+                      <p className="text-xs text-zinc-400 line-clamp-3 leading-relaxed">
+                        {project.snippet}
+                      </p>
+                    )}
                   </div>
 
-                  {editingId === project.id ? (
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={editingTitle}
-                        onChange={(e) => setEditingTitle(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleSaveRename(project.id);
-                          if (e.key === 'Escape') setEditingId(null);
-                        }}
-                        autoFocus
-                        className="flex-1 bg-zinc-950 border border-indigo-500 rounded-md px-2 py-1 text-sm text-white focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSaveRename(project.id)}
-                        className="p-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white"
-                        aria-label="Save name"
-                      >
-                        <CheckIcon className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="p-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
-                        aria-label="Cancel rename"
-                      >
-                        <XMarkIcon className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ) : (
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-zinc-800">
                     <button
                       type="button"
                       onClick={() => handleOpenProject(project)}
-                      className="text-left text-base font-semibold text-white hover:text-indigo-300 transition-colors line-clamp-1 w-full"
+                      className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-white transition-colors"
                     >
-                      {project.title}
+                      Open in Studio
                     </button>
-                  )}
 
-                  {project.snippet && (
-                    <p className="text-xs text-zinc-400 line-clamp-3 leading-relaxed">
-                      {project.snippet}
-                    </p>
-                  )}
+                    {confirmDeleteId === project.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(project.id)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-medium text-white"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePin(project.id)}
+                          className={`p-1.5 rounded-lg transition-colors ${
+                            project.pinned
+                              ? 'text-amber-400 hover:text-amber-300 hover:bg-zinc-800'
+                              : 'text-zinc-400 hover:text-amber-300 hover:bg-zinc-800'
+                          }`}
+                          aria-label={project.pinned ? 'Unpin project' : 'Pin project'}
+                          title={project.pinned ? 'Unpin' : 'Pin to top'}
+                        >
+                          <StarIcon
+                            className="w-4 h-4"
+                            fill={project.pinned ? 'currentColor' : 'none'}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicate(project.id)}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                          aria-label="Duplicate project"
+                          title="Duplicate"
+                        >
+                          <Square2StackIcon className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStartRename(project)}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                          aria-label="Rename project"
+                          title="Rename"
+                        >
+                          <PencilIcon className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(project.id)}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-zinc-800 transition-colors"
+                          aria-label="Delete project"
+                          title="Delete"
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-zinc-800">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenProject(project)}
-                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-xs font-medium text-white transition-colors"
-                  >
-                    Open in Studio
-                  </button>
-
-                  {confirmDeleteId === project.id ? (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(project.id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-medium text-white"
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleStartRename(project)}
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-                        aria-label="Rename project"
-                        title="Rename"
-                      >
-                        <PencilIcon className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(project.id)}
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-zinc-800 transition-colors"
-                        aria-label="Delete project"
-                        title="Delete"
-                      >
-                        <TrashIcon className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="text-center py-14 px-6 bg-zinc-900/60 border border-dashed border-zinc-800 rounded-2xl">
             <SparklesIcon className="w-10 h-10 text-zinc-600 mx-auto mb-3" />
             <h3 className="text-base font-medium text-zinc-200 mb-1">
-              {searchQuery ? 'No matching projects found' : 'No saved projects yet'}
+              {searchQuery || activeFilter !== 'all'
+                ? 'No matching projects found'
+                : 'No saved projects yet'}
             </h3>
             <p className="text-sm text-zinc-400 mb-5 max-w-sm mx-auto">
-              {searchQuery
-                ? 'Try clearing your search filter.'
+              {searchQuery || activeFilter !== 'all'
+                ? 'Try clearing your search or selecting the All filter.'
                 : 'Generate a script, storyboard, video analysis, presentation, or transcript and it will appear here automatically.'}
             </p>
-            {!searchQuery && (
+            {!searchQuery && activeFilter === 'all' && (
               <Link
                 to="/create"
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium rounded-xl transition-colors"

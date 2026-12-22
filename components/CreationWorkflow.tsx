@@ -364,6 +364,51 @@ const CreationWorkflow: React.FC = () => {
     setCurrentProjectId(saved.id);
   }, [selectedInputType, currentProjectId]);
 
+  const handleRepurpose = useCallback((targetTool: InputType, text: string, title?: string) => {
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    resetGenerationState();
+    setGeneratedItem(null);
+    setCurrentProjectId(undefined);
+    setSelectedInputType(targetTool);
+    const shortTitle = title?.trim() || cleaned.slice(0, 80);
+
+    switch (targetTool) {
+      case InputType.REELS_CREATOR:
+        setReelsCreatorFormData((prev) => ({ ...prev, script: cleaned }));
+        setVideoSettings((prev) => ({ ...prev, platformPresetId: 'instagram_reel' }));
+        break;
+      case InputType.TEXT_TO_VIDEO_GENERATOR:
+        setTextToVideoFormData((prev) => ({ ...prev, textPrompt: cleaned.slice(0, 2000) }));
+        break;
+      case InputType.IDEA_TO_SCRIPT:
+        setIdeaFormData((prev) => ({ ...prev, idea: cleaned.slice(0, 2000) }));
+        break;
+      case InputType.AI_PRESENTATION_ASSISTANT:
+        setAiPresentationAssistantFormData((prev) => ({
+          ...prev,
+          presentationTopic: shortTitle.slice(0, 120),
+          keyThemesOutline: cleaned.slice(0, 2500),
+        }));
+        break;
+      case InputType.AI_BLOG_POST_WRITER:
+        setAiBlogPostWriterFormData((prev) => ({
+          ...prev,
+          blogTopic: shortTitle.slice(0, 120),
+          keyPointsOutline: cleaned.slice(0, 2500),
+        }));
+        break;
+      case InputType.CONTENT_ANALYZER_RECOMMENDER:
+        setContentAnalyzerFormData((prev) => ({ ...prev, textToAnalyze: cleaned }));
+        break;
+      case InputType.VOICE_STYLE_SYNC:
+        setVoiceStyleSyncFormData((prev) => ({ ...prev, videoScript: cleaned }));
+        break;
+      default:
+        break;
+    }
+  }, [resetGenerationState]);
+
   const handleInputTypeChange = useCallback((inputType: InputType) => {
     resetAllForms();
     resetGenerationState(); 
@@ -814,10 +859,33 @@ Output should be a clean, structured report.`;
             tempGeneratedItem = { type: 'narrationPackage', url: '', title: `Reversed & Translated Prompt`, description: combinedDescription, originalScript: englishPrompt, translatedScript: translatedPrompt, hashtags: ["#AItranslation", `#${aiPromptReverserTranslatorFormData.targetIndianLanguage}`] };
             setStoryboardText(combinedDescription);
           } else if (selectedInputType === InputType.VOICE_STYLE_SYNC && currentGenerationSteps[i].includes("Packaging narration elements")) {
-             // Voice analysis is simulated, we'll use the custom prompt.
-            const voiceStylePrompt = voiceStyleSyncFormData.customVoiceStylePrompt;
+            let voiceStylePrompt = voiceStyleSyncFormData.customVoiceStylePrompt.trim();
+            if (voiceStyleSyncFormData.voiceSampleFile) {
+              if (voiceStyleSyncFormData.voiceSampleFile.size > 18 * 1024 * 1024) {
+                throw new Error('Voice sample exceeds the 18 MB upload limit. Please upload a shorter clip.');
+              }
+              setGenerationMessage("Analyzing uploaded voice sample with Gemini Audio...");
+              const audioBase64 = await readFileAsBase64(voiceStyleSyncFormData.voiceSampleFile);
+              const detectedStyle = await generateTextContent(
+                `Listen carefully to this voice sample and write a concise, actionable voice-direction style guide (3-5 sentences) describing:
+- Perceived vocal warmth, pitch range, and timbre
+- Speaking pace, rhythm, and pause habits
+- Energy, emotional tone, and articulation
+- Best-fit narration delivery instructions for text-to-speech`,
+                "You are a vocal coach and voiceover casting director. Be concrete and practical.",
+                null,
+                undefined,
+                audioBase64,
+                'audio'
+              );
+              voiceStylePrompt = voiceStylePrompt
+                ? `${detectedStyle.trim()}\n\nUser Notes: ${voiceStylePrompt}`
+                : detectedStyle.trim();
+            }
+            if (!voiceStylePrompt) {
+              voiceStylePrompt = DEFAULT_VOICE_STYLE_PROMPT;
+            }
             let translatedScript = voiceStyleSyncFormData.videoScript;
-            // Translate if source language (assumed english) is different from target
             if (voiceStyleSyncFormData.targetLanguage.toLowerCase() !== 'english') {
                 const translatePrompt = `Translate the following video script to ${voiceStyleSyncFormData.targetLanguage}:\n\n"${voiceStyleSyncFormData.videoScript}"`;
                 translatedScript = await generateTextContent(translatePrompt, "You are an expert translator.");
@@ -913,7 +981,7 @@ Target Audience: ${targetAudience}
 The response MUST be a valid JSON object with the following structure:
 {
   "title": "The final blog post title",
-  "content": "The full blog post content, formatted with HTML paragraphs <p> and headings <h2>, <h3>.",
+  "content": "The full blog post content formatted in clean Markdown using ## headings, ### subheadings, bullet lists (- ), **bold**, and clear blank lines between paragraphs. Do NOT use HTML tags.",
   "seoKeywords": ["keyword1", "keyword2", "keyword3"],
   "category": "A suggested blog category"
 }`;
@@ -1319,6 +1387,7 @@ The response MUST be a valid JSON object with the following structure:
                 onExport={() => setShowExportModal(true)}
                 onChatError={setError}
                 onUpdateResult={handleUpdateGeneratedItem}
+                onRepurpose={handleRepurpose}
               />
             </div>
           ) : (

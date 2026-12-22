@@ -3,6 +3,13 @@ import { GenerationResult, InputType, SavedProject } from '../types';
 const STORAGE_KEY = 'vidmind_ai_studio_projects_v1';
 const MAX_PROJECTS = 40;
 
+const sortProjects = (projects: SavedProject[]): SavedProject[] =>
+  [...projects].sort((a, b) => {
+    const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pinDiff !== 0) return pinDiff;
+    return b.updatedAt - a.updatedAt;
+  });
+
 const safeReadRaw = (): SavedProject[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -17,27 +24,32 @@ const safeReadRaw = (): SavedProject[] => {
 
 const safeWriteRaw = (projects: SavedProject[]): boolean => {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(projects.slice(0, MAX_PROJECTS)));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(sortProjects(projects).slice(0, MAX_PROJECTS))
+    );
     return true;
   } catch (err) {
     console.warn('localStorage write failed, retrying with trimmed previews:', err);
     try {
-      const trimmed = projects.slice(0, Math.min(20, projects.length)).map((p) => ({
-        ...p,
-        result: {
-          ...p.result,
-          // Keep text data intact if large base64 imagery pushed over quota.
-          url: p.result.url && p.result.url.length > 300_000 ? '' : p.result.url,
-          albumArtUrl:
-            p.result.albumArtUrl && p.result.albumArtUrl.length > 300_000
-              ? undefined
-              : p.result.albumArtUrl,
-          conceptImageUrl:
-            p.result.conceptImageUrl && p.result.conceptImageUrl.length > 300_000
-              ? undefined
-              : p.result.conceptImageUrl,
-        },
-      }));
+      const trimmed = sortProjects(projects)
+        .slice(0, Math.min(20, projects.length))
+        .map((p) => ({
+          ...p,
+          result: {
+            ...p.result,
+            // Keep text data intact if large base64 imagery pushed over quota.
+            url: p.result.url && p.result.url.length > 300_000 ? '' : p.result.url,
+            albumArtUrl:
+              p.result.albumArtUrl && p.result.albumArtUrl.length > 300_000
+                ? undefined
+                : p.result.albumArtUrl,
+            conceptImageUrl:
+              p.result.conceptImageUrl && p.result.conceptImageUrl.length > 300_000
+                ? undefined
+                : p.result.conceptImageUrl,
+          },
+        }));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
       return true;
     } catch {
@@ -51,7 +63,7 @@ export const buildPreviewSnippet = (result: GenerationResult): string => {
     result.scriptContent ||
     result.analysisContent ||
     result.storyboard ||
-    result.blogPostPackage?.content?.replace(/<[^>]+>/g, ' ') ||
+    result.blogPostPackage?.content?.replace(/<[^>]+>/g, ' ').replace(/[#*`>]/g, '') ||
     result.presentationPackage?.slides?.[0]?.content ||
     result.translatedScript ||
     result.originalScript ||
@@ -63,7 +75,7 @@ export const buildPreviewSnippet = (result: GenerationResult): string => {
 };
 
 export const getSavedProjects = (): SavedProject[] => {
-  return safeReadRaw().sort((a, b) => b.updatedAt - a.updatedAt);
+  return sortProjects(safeReadRaw());
 };
 
 export const saveProject = (
@@ -78,19 +90,19 @@ export const saveProject = (
     `proj_${now}_${Math.random().toString(36).slice(2, 8)}`;
 
   const title = (result.title || inputType).trim() || inputType;
+  const existingIndex = projects.findIndex((p) => p.id === id);
   const project: SavedProject = {
     id,
     title,
     inputType,
     snippet: buildPreviewSnippet(result),
-    createdAt: now,
+    createdAt: existingIndex >= 0 ? projects[existingIndex].createdAt : now,
     updatedAt: now,
+    pinned: existingIndex >= 0 ? projects[existingIndex].pinned : false,
     result,
   };
 
-  const existingIndex = projects.findIndex((p) => p.id === id);
   if (existingIndex >= 0) {
-    project.createdAt = projects[existingIndex].createdAt;
     projects[existingIndex] = project;
   } else {
     projects.unshift(project);
@@ -114,13 +126,51 @@ export const renameProject = (id: string, newTitle: string): SavedProject[] => {
       : p
   );
   safeWriteRaw(projects);
-  return projects.sort((a, b) => b.updatedAt - a.updatedAt);
+  return sortProjects(projects);
+};
+
+export const togglePinProject = (id: string): SavedProject[] => {
+  const projects = safeReadRaw().map((p) =>
+    p.id === id ? { ...p, pinned: !p.pinned } : p
+  );
+  safeWriteRaw(projects);
+  return sortProjects(projects);
+};
+
+export const duplicateProject = (id: string): SavedProject[] => {
+  const projects = safeReadRaw();
+  const source = projects.find((p) => p.id === id);
+  if (!source) return sortProjects(projects);
+  const now = Date.now();
+  const copyTitle = `${source.title} (Copy)`;
+  const copy: SavedProject = {
+    ...source,
+    id: `proj_${now}_${Math.random().toString(36).slice(2, 8)}`,
+    title: copyTitle,
+    pinned: false,
+    createdAt: now,
+    updatedAt: now,
+    result: {
+      ...source.result,
+      title: copyTitle,
+    },
+  };
+  projects.unshift(copy);
+  safeWriteRaw(projects);
+  return sortProjects(projects);
 };
 
 export const deleteProject = (id: string): SavedProject[] => {
   const projects = safeReadRaw().filter((p) => p.id !== id);
   safeWriteRaw(projects);
-  return projects.sort((a, b) => b.updatedAt - a.updatedAt);
+  return sortProjects(projects);
+};
+
+export const deleteProjects = (ids: string[]): SavedProject[] => {
+  const idSet = new Set(ids);
+  const projects = safeReadRaw().filter((p) => !idSet.has(p.id));
+  safeWriteRaw(projects);
+  return sortProjects(projects);
 };
 
 export const exportProjectsAsJson = (): string => {
@@ -132,7 +182,9 @@ export const exportProjectsAsJson = (): string => {
   return JSON.stringify(payload, null, 2);
 };
 
-export const importProjectsFromJson = (rawJson: string): { imported: number; projects: SavedProject[] } => {
+export const importProjectsFromJson = (
+  rawJson: string
+): { imported: number; projects: SavedProject[] } => {
   const parsed = JSON.parse(rawJson);
   const incoming: unknown[] = Array.isArray(parsed)
     ? parsed
@@ -159,9 +211,10 @@ export const importProjectsFromJson = (rawJson: string): { imported: number; pro
       snippet: proj.snippet || buildPreviewSnippet(proj.result),
       updatedAt: Number(proj.updatedAt) || Date.now(),
       createdAt: Number(proj.createdAt) || Date.now(),
+      pinned: Boolean(proj.pinned),
     });
   }
-  const merged = Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  const merged = sortProjects(Array.from(byId.values()));
   safeWriteRaw(merged);
   return { imported: validIncoming.length, projects: merged };
 };

@@ -409,6 +409,7 @@ export interface SavedProject {
   snippet: string;
   createdAt: number;
   updatedAt: number;
+  pinned?: boolean;
   result: GenerationResult;
 }
 
